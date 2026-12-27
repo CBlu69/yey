@@ -25,14 +25,14 @@ const USERS_DATABASE = {
     'هلیا': {
         id: 'user_004',
         name: 'هلیا',
-        avatar: 'assets/avatars/deniz.png',
+        avatar: 'assets/avatars/helia.png',
         role: 'member',
         color: '#00f7ff'
     },
     'آراد': {
         id: 'user_005',
         name: 'آراد',
-        avatar: '👤',
+        avatar: 'assets/avatars/arad.png',
         role: 'member',
         color: '#2ecc71'
     }

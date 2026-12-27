@@ -1,6 +1,6 @@
 // sw.js — کش هوشمند: هر تغییر در فایل‌ها → نسخه جدید
 // ⚠️ بعد از هر تغییر، CACHE_NAME را عوض کن تا همه نسخه جدید بگیرند
-const CACHE_NAME = 'yey-v12'
+const CACHE_NAME = 'yey-v13'
 
 const coreFiles = [
     './',
@@ -18,7 +18,9 @@ const coreFiles = [
     './js/notifications.js',
     './js/presence.js',
     './js/calendar.js',
-    './manifest.json'
+    './manifest.json',
+    './assets/avatars/helia.png',
+    './assets/avatars/arad.png'
 ]
 
 self.addEventListener('install', event => {

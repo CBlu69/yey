@@ -29,6 +29,9 @@ function getChatKey() {
 
 const REACTION_EMOJIS = ['👍', '👎', '❤️', '🔥', '🥰', '👏', '😁', '🤔', '🤯', '😱', '😢', '🎉', '🤩', '🙏', '👌', '💯', '🤣', '⚡', '🏆', '💔', '😡', '😎', '😂', '😍']
 
+const profilesById = new Map(Object.values(USERS_DATABASE).map(profile => [profile.id, profile]))
+const profileAvatar = msg => profilesById.get(msg.user_id)?.avatar || msg.user_avatar
+
 function getAvatarHTML(avatar, size = 22) {
     if (!avatar) return '👤'
     if (/^assets\/avatars\/[a-z0-9_-]+\.png$/i.test(avatar)) {
@@ -531,7 +534,7 @@ export function initChat(user) {
     function displayVoiceMessage(msg, index) {
         const cu = getCurrentUser(), isSent = msg.user_id === String(cu.id); const div = document.createElement('div'); div.className = `message ${isSent ? 'sent' : 'received'}`; div.id = `msg-${msg.id}`; div.style.position = 'relative'; if (index !== undefined) div.style.animationDelay = Math.min(index, 40) * 40 + 'ms'; div.dataset.audioUrl = msg.audio_url || ''
         div.addEventListener('contextmenu', (e) => { e.preventDefault(); showVoiceMenu(msg.id, e) }); addLongPress(div, (e) => { e.preventDefault(); showVoiceMenu(msg.id, e) })
-        const bars = voiceWaveBars(msg.id || msg.audio_url, 24), avatar = msg.user_avatar || USERS_DATABASE[currentUserName(msg.user_name)]?.avatar
+        const bars = voiceWaveBars(msg.id || msg.audio_url, 24), avatar = profileAvatar(msg)
         div.innerHTML = `<div class="sender">${getAvatarHTML(avatar)} ${safeText(currentUserName(msg.user_name) || 'ناشناس')}</div><div class="voice-message"><button class="voice-play-btn" data-voice-id="${msg.id}" onclick="window.playVoice(this,'${safeText(String(msg.audio_url || '').replace(/[^a-zA-Z0-9./_-]/g, ''))}')"><img src="assets/icons/play.png" style="width:16px;height:16px;object-fit:contain;"></button><div class="voice-player"><div class="voice-wave"><div class="voice-wave-bars">${bars}</div><div class="voice-wave-progress"><div class="voice-wave-bars">${bars}</div></div></div><div class="voice-player-footer"><span class="voice-duration">${formatTime(msg.duration)}</span><span class="voice-time-remaining" style="display:none;"></span></div></div></div>`
         messagesContainer.appendChild(div)
     }
@@ -746,7 +749,7 @@ export function initChat(user) {
         if (msg.attachment_url) attachHTML = '<div class="msg-attachment"></div>'
         if (msg.location_lat != null && msg.location_lng != null) locationHTML = `<div class="msg-location" onclick="window.openChatLocation(${msg.location_lat},${msg.location_lng})"><span class="msg-location-icon">📍</span><div class="msg-location-body"><div class="msg-location-title">موقعیت مکانی</div><div class="msg-location-coords">${Number(msg.location_lat).toFixed(5)}, ${Number(msg.location_lng).toFixed(5)}</div></div><span class="msg-location-open">🗺️</span></div>`
 
-        div.innerHTML = `<div class="sender">${getAvatarHTML(msg.user_avatar)} ${safeText(currentUserName(msg.user_name) || 'ناشناس')}</div>${replyHTML}${attachHTML}${locationHTML}<div class="msg-content"></div><div class="time">${time} ${seenHTML}${msg.edited ? ' <span class="edited-tag">ویرایش شده</span>' : ''}</div>`
+        div.innerHTML = `<div class="sender">${getAvatarHTML(profileAvatar(msg))} ${safeText(currentUserName(msg.user_name) || 'ناشناس')}</div>${replyHTML}${attachHTML}${locationHTML}<div class="msg-content"></div><div class="time">${time} ${seenHTML}${msg.edited ? ' <span class="edited-tag">ویرایش شده</span>' : ''}</div>`
         div.querySelector('.msg-content').textContent = msg.content || ''
         messagesContainer.appendChild(div)
         if (msg.attachment_url) renderAttachment(div.querySelector('.msg-attachment'), msg)
