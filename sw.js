@@ -1,25 +1,25 @@
 // sw.js — کش هوشمند: هر تغییر در فایل‌ها → نسخه جدید
 // ⚠️ بعد از هر تغییر، CACHE_NAME و CACHE_BUST را عوض کن تا همه نسخه جدید بگیرند
-const CACHE_NAME = 'yey-v10'
-const CACHE_BUST = '20260806d'
+const CACHE_NAME = 'yey-v11'
+const CACHE_BUST = '20261226a'
 
 const coreFiles = [
-    '/',
-    '/index.html',
-    '/css/style.css',
-    '/js/app.js',
-    '/js/auth.js',
-    '/js/chat.js',
-    '/js/map.js',
-    '/js/games.js',
-    '/js/expenses.js',
-    '/js/memories.js',
-    '/js/supabase.js',
-    '/js/config.js',
-    '/js/notifications.js',
-    '/js/presence.js',
-    '/js/calendar.js',
-    '/manifest.json'
+    './',
+    './index.html',
+    './css/style.css',
+    './js/app.js',
+    './js/auth.js',
+    './js/chat.js',
+    './js/map.js',
+    './js/games.js',
+    './js/expenses.js',
+    './js/memories.js',
+    './js/supabase.js',
+    './js/config.js',
+    './js/notifications.js',
+    './js/presence.js',
+    './js/calendar.js',
+    './manifest.json'
 ]
 
 // فایل‌هایی که همیشه تازه خوانده می‌شوند (نسخه‌بندی با CACHE_BUST)

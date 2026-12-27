@@ -2,13 +2,10 @@
 import { supabase } from './supabase.js'
 import { getCurrentUser } from './auth.js'
 
-const ALLOWED_USERS = ['مهدی', 'صادق', 'آرزو', 'دنیز']
-const USERS_DATABASE = {
-    'مهدی': { id: 'user_001', name: 'مهدی', avatar: 'assets/avatars/mehdi.png', color: '#6C5CE7' },
-    'صادق': { id: 'user_002', name: 'صادق', avatar: 'assets/avatars/sadegh.png', color: '#c90c0c' },
-    'آرزو': { id: 'user_003', name: 'آرزو', avatar: 'assets/avatars/arezo.png', color: '#0051ff' },
-    'دنیز': { id: 'user_004', name: 'دنیز', avatar: 'assets/avatars/deniz.png', color: '#00f7ff' }
-}
+import { ALLOWED_USERS, USERS_DATABASE, currentUserName } from './config.js'
+
+// هزینه‌های قدیمیِ بدون فهرست شرکت‌کنندگان بر اساس اعضای همان دوره تقسیم می‌شوند.
+const LEGACY_EXPENSE_PARTICIPANTS = ['مهدی', 'صادق', 'آرزو', 'دنیز']
 
 let realtimeSetup = false
 let documentClickBound = false
@@ -147,7 +144,7 @@ window.initExpensesTab = function (user) {
     function parseParts(exp) {
         let p = exp?.participants
         if (typeof p === 'string') { try { p = JSON.parse(p) } catch (e) { p = null } }
-        return (Array.isArray(p) && p.length > 0) ? p : ALLOWED_USERS
+        return ((Array.isArray(p) && p.length > 0) ? p : LEGACY_EXPENSE_PARTICIPANTS).map(currentUserName)
     }
 
     async function loadAllData() {
@@ -166,9 +163,10 @@ window.initExpensesTab = function (user) {
         expenses.forEach(exp => {
             const parts = parseParts(exp)
             const pp = Math.floor(exp.amount / parts.length)
-            const isPayer = exp.paid_by === cu?.name
+            const payer = currentUserName(exp.paid_by)
+            const isPayer = payer === cu?.name
             const sett = (settlements || []).filter(s => s.expense_id === exp.id)
-            const settUsers = sett.map(s => s.from_user)
+            const settUsers = sett.map(s => currentUserName(s.from_user))
             const totalSett = sett.reduce((s, x) => s + x.amount, 0)
             const remaining = exp.amount - totalSett
 
@@ -188,7 +186,7 @@ window.initExpensesTab = function (user) {
                         <div class="expense-info">
                             <div class="expense-desc">${exp.description}</div>
                             <div class="expense-meta">
-                                <span>${payerImg} ${exp.paid_by} پرداخت</span>
+                                <span>${payerImg} ${payer} پرداخت</span>
                                 <span>📅 ${new Date(exp.created_at).toLocaleDateString('fa-IR', { month: 'long', day: 'numeric' })}</span>
                                 <span>👥 ${parts.length} نفر</span>
                                 <span>💵 ${pp.toLocaleString()} تومان</span>
@@ -199,7 +197,7 @@ window.initExpensesTab = function (user) {
                     <div class="expense-right">
                         <div class="expense-amount">${exp.amount.toLocaleString()}</div>
                         <div class="expense-unit">تومان</div>
-                        ${!isPayer && parts.includes(cu?.name) && !settUsers.includes(cu?.name) ? `<button class="settle-btn" onclick="window.settleExp(${exp.id},'${exp.paid_by}',${pp})">💳 تسویه</button>` : isPayer ? `<span style="font-size:12px;color:${remaining === 0 ? '#2ed573' : '#ffa502'}">${remaining === 0 ? '✅' : '⏳' + remaining.toLocaleString()}</span>` : settUsers.includes(cu?.name) ? `<span style="font-size:12px;color:#2ed573;">✅</span>` : !parts.includes(cu?.name) ? `<span style="font-size:11px;color:#9d9dab;">نبودی</span>` : ''}
+                        ${!isPayer && parts.includes(cu?.name) && !settUsers.includes(cu?.name) ? `<button class="settle-btn" onclick="window.settleExp(${exp.id},'${payer}',${pp})">💳 تسویه</button>` : isPayer ? `<span style="font-size:12px;color:${remaining === 0 ? '#2ed573' : '#ffa502'}">${remaining === 0 ? '✅' : '⏳' + remaining.toLocaleString()}</span>` : settUsers.includes(cu?.name) ? `<span style="font-size:12px;color:#2ed573;">✅</span>` : !parts.includes(cu?.name) ? `<span style="font-size:11px;color:#9d9dab;">نبودی</span>` : ''}
                     </div>
                 </div>`
         })
@@ -209,17 +207,18 @@ window.initExpensesTab = function (user) {
             settDiv.innerHTML = settData.length > 0 ? '<h3 style="margin:20px 0 12px;">💳 تاریخچه تسویه‌ها</h3>' + settData.map(s => {
                 const fromAv = s.from_user_avatar || '👤'
                 const fromImg = (fromAv.includes('/') || fromAv.includes('.')) ? `<img src="${fromAv}" style="width:20px;height:20px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-left:4px;">` : fromAv
-                return `<div class="settlement-row"><span>${fromImg} ${s.from_user}</span><span style="color:#9d9dab;">➔</span><span>${s.to_user}</span><span class="settlement-amount">${s.amount.toLocaleString()} تومان</span></div>`
+                return `<div class="settlement-row"><span>${fromImg} ${currentUserName(s.from_user)}</span><span style="color:#9d9dab;">➔</span><span>${currentUserName(s.to_user)}</span><span class="settlement-amount">${s.amount.toLocaleString()} تومان</span></div>`
             }).join('') : ''
         }
 
         if (balanceDiv) {
-            const bal = {}
+            const bal = Object.create(null)
             ALLOWED_USERS.forEach(n => bal[n] = 0)
             expenses.forEach(exp => {
                 const parts = parseParts(exp)
                 const pp = Math.floor(exp.amount / parts.length)
-                parts.forEach(name => { bal[name] = (bal[name] || 0) + (name === exp.paid_by ? exp.amount - pp : -pp) })
+                const payer = currentUserName(exp.paid_by)
+                parts.forEach(name => { bal[name] = (bal[name] || 0) + (name === payer ? exp.amount - pp : -pp) })
             })
             const cr = [], db = [], st = []
             ALLOWED_USERS.forEach(name => {

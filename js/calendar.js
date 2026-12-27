@@ -164,7 +164,7 @@ function openEventModal() {
             <div class="modal-title">رویداد جدید</div>
             <div class="modal-message">تولدها، جشن‌ها و مناسبت‌ها</div>
             <div style="display:flex;flex-direction:column;gap:12px;text-align:right;">
-                <input type="text" id="cal-title" class="prompt-input" placeholder="عنوان (مثلاً: تولد آرزو)" style="text-align:right;">
+                <input type="text" id="cal-title" class="prompt-input" placeholder="عنوان (مثلاً: تولد نامیرا)" style="text-align:right;">
                 <div style="display:flex;gap:10px;">
                     <div style="flex:1;">
                         <label class="form-label">تاریخ</label>

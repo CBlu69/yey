@@ -1,7 +1,7 @@
 // js/chat.js - نسخه نهایی کامل با Seen و همه امکانات
 import { supabase } from './supabase.js'
 import { getCurrentUser, isAdmin } from './auth.js'
-import { ALLOWED_USERS, USERS_DATABASE } from './config.js'
+import { ALLOWED_USERS, USERS_DATABASE, currentUserName } from './config.js'
 import { isOnline } from './presence.js'
 
 let currentChatType = 'group'
@@ -392,7 +392,7 @@ export function initChat(user) {
         const pinDiv = document.createElement('div')
         pinDiv.className = 'pinned-message'
         pinDiv.id = `pinned-${msg.id}`
-        pinDiv.innerHTML = `<span class="pin-icon"><img src="assets/icons/pin.png" style="width:14px;height:14px;object-fit:contain;vertical-align:middle;"></span><span class="pin-content">${msg.user_name}: ${(msg.content || '').substring(0, 40)}</span><button class="pin-close" onclick="window.unpinMessage('${msg.id}')">✕</button>`
+        pinDiv.innerHTML = `<span class="pin-icon"><img src="assets/icons/pin.png" style="width:14px;height:14px;object-fit:contain;vertical-align:middle;"></span><span class="pin-content">${currentUserName(msg.user_name)}: ${(msg.content || '').substring(0, 40)}</span><button class="pin-close" onclick="window.unpinMessage('${msg.id}')">✕</button>`
         messagesContainer.parentNode.insertBefore(pinDiv, messagesContainer)
     }
 
@@ -427,7 +427,7 @@ export function initChat(user) {
         const { data } = await supabase.from('message_reactions').select('*').eq('message_id', msgId)
         if (!data || data.length === 0) { reactionsDiv.innerHTML = ''; return }
         const grouped = {}
-        data.forEach(r => { if (!grouped[r.reaction]) grouped[r.reaction] = { count: 0, users: [] }; grouped[r.reaction].count++; grouped[r.reaction].users.push(r.user_name) })
+        data.forEach(r => { if (!grouped[r.reaction]) grouped[r.reaction] = { count: 0, users: [] }; grouped[r.reaction].count++; grouped[r.reaction].users.push(currentUserName(r.user_name)) })
         const cu = getCurrentUser(), currentUserId = String(cu?.id)
         reactionsDiv.innerHTML = Object.entries(grouped).map(([emoji, info]) => {
             const isActive = data.some(r => r.user_id === currentUserId && r.reaction === emoji)
@@ -493,8 +493,8 @@ export function initChat(user) {
     function displayVoiceMessage(msg, index) {
         const cu = getCurrentUser(), isSent = msg.user_id === String(cu.id); const div = document.createElement('div'); div.className = `message ${isSent ? 'sent' : 'received'}`; div.id = `msg-${msg.id}`; div.style.position = 'relative'; if (index !== undefined) div.style.animationDelay = Math.min(index, 40) * 40 + 'ms'; div.dataset.audioUrl = msg.audio_url || ''
         div.addEventListener('contextmenu', (e) => { e.preventDefault(); showVoiceMenu(msg.id, e) }); addLongPress(div, (e) => { e.preventDefault(); showVoiceMenu(msg.id, e) })
-        const bars = voiceWaveBars(msg.id || msg.audio_url, 24), avatar = msg.user_avatar || USERS_DATABASE[msg.user_name]?.avatar
-        div.innerHTML = `<div class="sender">${getAvatarHTML(avatar)} ${msg.user_name || 'ناشناس'}</div><div class="voice-message"><button class="voice-play-btn" data-voice-id="${msg.id}" onclick="window.playVoice(this,'${msg.audio_url}')"><img src="assets/icons/play.png" style="width:16px;height:16px;object-fit:contain;"></button><div class="voice-player"><div class="voice-wave"><div class="voice-wave-bars">${bars}</div><div class="voice-wave-progress"><div class="voice-wave-bars">${bars}</div></div></div><div class="voice-player-footer"><span class="voice-duration">${formatTime(msg.duration)}</span><span class="voice-time-remaining" style="display:none;"></span></div></div></div>`
+        const bars = voiceWaveBars(msg.id || msg.audio_url, 24), avatar = msg.user_avatar || USERS_DATABASE[currentUserName(msg.user_name)]?.avatar
+        div.innerHTML = `<div class="sender">${getAvatarHTML(avatar)} ${currentUserName(msg.user_name) || 'ناشناس'}</div><div class="voice-message"><button class="voice-play-btn" data-voice-id="${msg.id}" onclick="window.playVoice(this,'${msg.audio_url}')"><img src="assets/icons/play.png" style="width:16px;height:16px;object-fit:contain;"></button><div class="voice-player"><div class="voice-wave"><div class="voice-wave-bars">${bars}</div><div class="voice-wave-progress"><div class="voice-wave-bars">${bars}</div></div></div><div class="voice-player-footer"><span class="voice-duration">${formatTime(msg.duration)}</span><span class="voice-time-remaining" style="display:none;"></span></div></div></div>`
         messagesContainer.appendChild(div)
     }
 
@@ -631,7 +631,7 @@ export function initChat(user) {
                 const highlighted = escapeHtml(m.content || '').replace(re, match => `<mark style="background:#ffd166;color:#1a1a2e;border-radius:4px;padding:0 2px;">${match}</mark>`)
                 const time = m.created_at ? new Date(m.created_at).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : ''
                 return `<button class="chat-search-item" data-id="${m.id}" style="width:100%;display:block;text-align:right;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:8px;color:var(--text-primary);font-family:inherit;font-size:13px;cursor:pointer;">
-                    <div style="font-weight:600;color:var(--accent);margin-bottom:4px;">${escapeHtml(m.user_name || 'ناشناس')}</div>
+                    <div style="font-weight:600;color:var(--accent);margin-bottom:4px;">${escapeHtml(currentUserName(m.user_name) || 'ناشناس')}</div>
                     <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${highlighted}</div>
                     <div style="font-size:11px;color:var(--text-tertiary);margin-top:4px;">${time}</div>
                 </button>`
@@ -704,14 +704,14 @@ export function initChat(user) {
         }
 
         let replyHTML = '', attachHTML = '', locationHTML = ''
-        if (msg.reply_to && msg.reply_to.id) replyHTML = `<div class="reply-reference" onclick="document.getElementById('msg-${msg.reply_to.id}')?.scrollIntoView({behavior:'smooth',block:'center'})"><div class="reply-ref-user">↩ ${msg.reply_to.user_name}</div><div class="reply-ref-text">${(msg.reply_to.content || '').substring(0, 40)}</div></div>`
+        if (msg.reply_to && msg.reply_to.id) replyHTML = `<div class="reply-reference" onclick="document.getElementById('msg-${msg.reply_to.id}')?.scrollIntoView({behavior:'smooth',block:'center'})"><div class="reply-ref-user">↩ ${currentUserName(msg.reply_to.user_name)}</div><div class="reply-ref-text">${(msg.reply_to.content || '').substring(0, 40)}</div></div>`
         if (msg.attachment_url) {
             if (String(msg.attachment_type || '').startsWith('image/')) attachHTML = `<div class="msg-attachment"><img src="${msg.attachment_url}" class="msg-image" alt="${msg.attachment_name || 'عکس'}" onclick="window.viewChatImage('${msg.attachment_url}')"></div>`
             else attachHTML = `<a class="msg-file" href="${msg.attachment_url}" target="_blank" rel="noopener"><span class="msg-file-icon">${fileEmoji(msg.attachment_type, msg.attachment_name)}</span><span class="msg-file-name">${msg.attachment_name || 'فایل'}</span><span class="msg-file-dl">⬇</span></a>`
         }
         if (msg.location_lat != null && msg.location_lng != null) locationHTML = `<div class="msg-location" onclick="window.openChatLocation(${msg.location_lat},${msg.location_lng})"><span class="msg-location-icon">📍</span><div class="msg-location-body"><div class="msg-location-title">موقعیت مکانی</div><div class="msg-location-coords">${Number(msg.location_lat).toFixed(5)}, ${Number(msg.location_lng).toFixed(5)}</div></div><span class="msg-location-open">🗺️</span></div>`
 
-        div.innerHTML = `<div class="sender">${getAvatarHTML(msg.user_avatar)} ${msg.user_name || 'ناشناس'}</div>${replyHTML}${attachHTML}${locationHTML}<div class="msg-content"></div><div class="time">${time} ${seenHTML}${msg.edited ? ' <span class="edited-tag">ویرایش شده</span>' : ''}</div>`
+        div.innerHTML = `<div class="sender">${getAvatarHTML(msg.user_avatar)} ${currentUserName(msg.user_name) || 'ناشناس'}</div>${replyHTML}${attachHTML}${locationHTML}<div class="msg-content"></div><div class="time">${time} ${seenHTML}${msg.edited ? ' <span class="edited-tag">ویرایش شده</span>' : ''}</div>`
         div.querySelector('.msg-content').textContent = msg.content || ''
         messagesContainer.appendChild(div)
 

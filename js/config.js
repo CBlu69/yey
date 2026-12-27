@@ -1,4 +1,3 @@
-const ALLOWED_USERS = ['مهدی', 'صادق', 'آرزو', 'دنیز']
 const ADMIN_NAME = 'مهدی'
 // کد ورود ادمین (می‌تونی اینو عوض کنی)
 const ADMIN_CODE = '696'
@@ -20,20 +19,33 @@ const USERS_DATABASE = {
         role: 'member',
         color: '#c90c0c'
     },
-    'آرزو': {
+    'نامیرا': {
         id: 'user_003',
-        name: 'آرزو',
+        name: 'نامیرا',
         avatar: 'assets/avatars/arezo.png',
         role: 'member',
         color: '#0051ff'
     },
-    'دنیز': {
+    'هلیا': {
         id: 'user_004',
-        name: 'دنیز',
+        name: 'هلیا',
         avatar: 'assets/avatars/deniz.png',
         role: 'member',
         color: '#00f7ff'
+    },
+    'آراد': {
+        id: 'user_005',
+        name: 'آراد',
+        avatar: '👤',
+        role: 'member',
+        color: '#2ecc71'
     }
 }
 
-export { ALLOWED_USERS, ADMIN_NAME, ADMIN_CODE, ADMIN_CODE_STORAGE_KEY, USERS_DATABASE }
+const ALLOWED_USERS = Object.keys(USERS_DATABASE)
+
+// نام‌های قدیمی فقط برای بازیابی نشست‌ها و نمایش سابقه هستند، نه برای ورود تازه.
+const RENAMED_USERS = new Map([['آرزو', 'نامیرا'], ['دنیز', 'هلیا']])
+const currentUserName = name => RENAMED_USERS.get(name) ?? name
+
+export { ALLOWED_USERS, ADMIN_NAME, ADMIN_CODE, ADMIN_CODE_STORAGE_KEY, USERS_DATABASE, currentUserName }

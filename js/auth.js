@@ -1,4 +1,4 @@
-import { ALLOWED_USERS, ADMIN_NAME, ADMIN_CODE, ADMIN_CODE_STORAGE_KEY, USERS_DATABASE } from './config.js'
+import { ALLOWED_USERS, ADMIN_NAME, ADMIN_CODE, ADMIN_CODE_STORAGE_KEY, USERS_DATABASE, currentUserName } from './config.js'
 
 let currentUser = null
 
@@ -10,16 +10,24 @@ export async function initAuth() {
     if (savedUser) {
         try {
             const userData = JSON.parse(savedUser)
-            if (ALLOWED_USERS.includes(userData.name)) {
-                currentUser = userData
+            const name = currentUserName(userData?.name)
+            const profile = ALLOWED_USERS.includes(name) ? USERS_DATABASE[name] : null
+            if (profile && profile.id === userData?.id) {
+                currentUser = { ...profile, loginTime: userData.loginTime }
+                localStorage.setItem('currentUser', JSON.stringify(currentUser))
+                if (userData.name !== profile.name) {
+                    const onlineUsers = JSON.parse(localStorage.getItem('onlineUsers') || '{}')
+                    delete onlineUsers[userData.name]
+                    localStorage.setItem('onlineUsers', JSON.stringify(onlineUsers))
+                }
                 await handleSuccessfulLogin(currentUser)
                 authScreen.classList.remove('active')
                 mainScreen.classList.add('active')
                 return currentUser
             }
-        } catch (e) {
-            localStorage.removeItem('currentUser')
-        }
+        } catch (e) { /* ورود ذخیره‌شده قابل بازیابی نیست. */ }
+        currentUser = null
+        localStorage.removeItem('currentUser')
     }
 
     setupTypeLogin()
