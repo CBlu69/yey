@@ -1,226 +1,88 @@
-import { ALLOWED_USERS, ADMIN_NAME, ADMIN_CODE, ADMIN_CODE_STORAGE_KEY, USERS_DATABASE, currentUserName } from './config.js'
+import { supabase } from './supabase.js'
+import { USERS_DATABASE } from './config.js'
 
 let currentUser = null
 
-export async function initAuth() {
-    const authScreen = document.getElementById('auth-screen')
-    const mainScreen = document.getElementById('main-screen')
-
-    const savedUser = localStorage.getItem('currentUser')
-    if (savedUser) {
-        try {
-            const userData = JSON.parse(savedUser)
-            const name = currentUserName(userData?.name)
-            const profile = ALLOWED_USERS.includes(name) ? USERS_DATABASE[name] : null
-            if (profile && profile.id === userData?.id) {
-                currentUser = { ...profile, loginTime: userData.loginTime }
-                localStorage.setItem('currentUser', JSON.stringify(currentUser))
-                if (userData.name !== profile.name) {
-                    const onlineUsers = JSON.parse(localStorage.getItem('onlineUsers') || '{}')
-                    delete onlineUsers[userData.name]
-                    localStorage.setItem('onlineUsers', JSON.stringify(onlineUsers))
-                }
-                await handleSuccessfulLogin(currentUser)
-                authScreen.classList.remove('active')
-                mainScreen.classList.add('active')
-                return currentUser
-            }
-        } catch (e) { /* ورود ذخیره‌شده قابل بازیابی نیست. */ }
-        currentUser = null
-        localStorage.removeItem('currentUser')
-    }
-
-    setupTypeLogin()
-
-    return new Promise((resolve) => {
-        window.resolveAuth = resolve
-    })
+async function getProfile() {
+    const { data, error } = await supabase.rpc('yey_profile').maybeSingle()
+    if (error) throw error
+    const configured = data && Object.values(USERS_DATABASE).find(profile => profile.id === data.id)
+    if (!configured) return null
+    return { ...configured, name: data.name, role: data.role }
 }
 
-function setupTypeLogin() {
-    const input = document.getElementById('nickname-input')
-    const loginBtn = document.getElementById('type-login-btn')
-    const messageBox = document.getElementById('login-message')
-    const container = document.getElementById('auth-container')
+function openApp(profile) {
+    currentUser = profile
+    document.getElementById('auth-screen')?.classList.remove('active')
+    document.getElementById('main-screen')?.classList.add('active')
+    return currentUser
+}
 
-    if (!input || !loginBtn) return
-
-    loginBtn.addEventListener('click', () => {
-        const name = input.value.trim()
-        if (name) attemptLogin(name)
-    })
-
-    input.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') {
-            const name = input.value.trim()
-            if (name) attemptLogin(name)
+export async function initAuth() {
+    for (const key of ['currentUser', 'onlineUsers', 'yey-admin-code']) localStorage.removeItem(key)
+    const form = document.getElementById('auth-form')
+    const email = document.getElementById('email-input')
+    const password = document.getElementById('password-input')
+    const button = document.getElementById('type-login-btn')
+    const message = document.getElementById('login-message')
+    const show = text => { message.textContent = text; message.className = 'login-message error'; message.style.display = text ? 'block' : 'none' }
+    try {
+        const { data, error } = await supabase.auth.getSession()
+        if (error) throw error
+        if (data.session) {
+            const profile = await getProfile()
+            if (profile) return openApp(profile)
+            await supabase.auth.signOut({ scope: 'local' })
+            show('این حساب در فهرست اعضای Yey نیست.')
         }
-    })
+    } catch (error) {
+        console.warn('Yey session check failed:', error?.code || error?.name)
+        show('بررسی ورود انجام نشد. دوباره تلاش کن.')
+    }
 
-    input.addEventListener('input', () => {
-        if (messageBox) {
-            messageBox.style.display = 'none'
-            messageBox.className = 'login-message'
-        }
-    })
-
-    async function attemptLogin(name) {
-        const messageBox = document.getElementById('login-message')
-        const loginBtn = document.getElementById('type-login-btn')
-        const input = document.getElementById('nickname-input')
-        const container = document.getElementById('auth-container')
-
-        if (messageBox) {
-            messageBox.style.display = 'none'
-            messageBox.className = 'login-message'
-        }
-
-        if (!ALLOWED_USERS.includes(name)) {
-            if (messageBox) {
-                messageBox.textContent = '❌ این اسم توی لیست نیست'
-                messageBox.className = 'login-message error'
-                messageBox.style.display = 'block'
-            }
-
-            if (container) {
-                container.classList.add('shake')
-                setTimeout(() => container.classList.remove('shake'), 500)
-            }
-
-            if (input) {
-                setTimeout(() => {
-                    input.value = ''
-                    input.focus()
-                }, 1000)
-            }
-
-            return
-        }
-
-        // ===== ادمین: کد ورود =====
-        if (name === ADMIN_NAME) {
-            const storedCode = localStorage.getItem(ADMIN_CODE_STORAGE_KEY) || ADMIN_CODE
-            if (typeof window.showPrompt === 'function') {
-                const entered = await window.showPrompt('🔐 کد ورود ادمین؟')
-                if (entered !== storedCode || entered === null) {
-                    if (messageBox) {
-                        messageBox.textContent = '❌ کد ورود اشتباهه'
-                        messageBox.className = 'login-message error'
-                        messageBox.style.display = 'block'
+    return new Promise(resolve => {
+        form.addEventListener('submit', async event => {
+            event.preventDefault()
+            if (button.disabled) return
+            show('')
+            button.disabled = true
+            button.textContent = 'در حال ورود…'
+            try {
+                const { error } = await supabase.auth.signInWithPassword({ email: email.value.trim().toLowerCase(), password: password.value })
+                if (error) {
+                    const messages = {
+                        invalid_credentials: 'ایمیل یا رمز درست نیست یا حساب هنوز فعال نشده.',
+                        email_not_confirmed: 'اول ایمیل حساب رو تأیید کن.',
+                        over_request_rate_limit: 'تعداد تلاش‌ها زیاد بوده؛ کمی صبر کن و دوباره وارد شو.'
                     }
-                    if (container) {
-                        container.classList.add('shake')
-                        setTimeout(() => container.classList.remove('shake'), 500)
-                    }
-                    if (input) {
-                        setTimeout(() => { input.value = ''; input.focus() }, 600)
-                    }
+                    show(messages[error.code] || 'ورود انجام نشد. اینترنت رو بررسی کن و دوباره تلاش کن.')
                     return
                 }
+                const profile = await getProfile()
+                if (!profile) {
+                    await supabase.auth.signOut({ scope: 'local' })
+                    show('این حساب در فهرست اعضای Yey نیست.')
+                    return
+                }
+                password.value = ''
+                resolve(openApp(profile))
+            } catch (error) {
+                console.warn('Yey sign-in failed:', error?.code || error?.name)
+                show('ارتباط با سرور برقرار نشد. دوباره تلاش کن.')
+            } finally {
+                button.disabled = false
+                button.textContent = 'ورود'
             }
-        }
-
-        const userInfo = USERS_DATABASE[name] || {
-            id: 'user_' + Date.now(),
-            name: name,
-            avatar: '👤',
-            role: 'member',
-            color: '#6c5ce7'
-        }
-
-        currentUser = {
-            ...userInfo,
-            loginTime: new Date().toISOString()
-        }
-
-        localStorage.setItem('currentUser', JSON.stringify(currentUser))
-
-        if (messageBox) {
-            const av = currentUser.avatar
-            let avatarHTML = av
-            if (av && (av.includes('/') || av.includes('.'))) {
-                avatarHTML = `<img src="${av}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-left:4px;">`
-            }
-            messageBox.innerHTML = `${avatarHTML} خوش اومدی ${name}`
-            messageBox.className = 'login-message success'
-            messageBox.style.display = 'block'
-        }
-
-        if (loginBtn) {
-            loginBtn.disabled = true
-            loginBtn.textContent = 'در حال ورود...'
-        }
-
-        await new Promise(resolve => setTimeout(resolve, 800))
-
-        const authScreen = document.getElementById('auth-screen')
-        const mainScreen = document.getElementById('main-screen')
-
-        if (authScreen) authScreen.classList.remove('active')
-        if (mainScreen) mainScreen.classList.add('active')
-
-        markUserOnline(currentUser)
-
-        if (window.resolveAuth) {
-            window.resolveAuth(currentUser)
-        }
-
-        return currentUser
-    }
+        })
+    })
 }
 
-function markUserOnline(user) {
-    const onlineUsers = JSON.parse(localStorage.getItem('onlineUsers') || '{}')
-    onlineUsers[user.name] = {
-        ...user,
-        lastSeen: new Date().toISOString()
-    }
-    localStorage.setItem('onlineUsers', JSON.stringify(onlineUsers))
-}
+export function getCurrentUser() { return currentUser }
+export function isAdmin() { return currentUser?.role === 'admin' }
 
-export async function handleSuccessfulLogin(user) {
-    markUserOnline(user)
-}
-
-export function getCurrentUser() {
-    return currentUser || JSON.parse(localStorage.getItem('currentUser'))
-}
-
-export function isAdmin() {
-    const user = getCurrentUser()
-    return user?.name === ADMIN_NAME
-}
-
-export function logout() {
-    const user = getCurrentUser()
-    if (user) {
-        const onlineUsers = JSON.parse(localStorage.getItem('onlineUsers') || '{}')
-        delete onlineUsers[user.name]
-        localStorage.setItem('onlineUsers', JSON.stringify(onlineUsers))
-    }
-
-    localStorage.removeItem('currentUser')
+export async function logout() {
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
+    if (error) { window.showToast('خروج کامل نشد. دوباره تلاش کن.', 'error'); return }
+    currentUser = null
     location.reload()
 }
-export function getUserAvatar(user) {
-    if (!user || !user.avatar) return '👤'
-
-    const av = user.avatar
-
-    // اگه ایموجی یا متن سادست
-    if (!av.includes('/') && !av.includes('.') && !av.includes('assets')) {
-        return av
-    }
-
-    // اگه مسیر عکسه - تگ img برمیگردونه
-    return `<img src="${av}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;">`
-}
-
-window.addEventListener('beforeunload', () => {
-    const user = getCurrentUser()
-    if (user) {
-        const onlineUsers = JSON.parse(localStorage.getItem('onlineUsers') || '{}')
-        delete onlineUsers[user.name]
-        localStorage.setItem('onlineUsers', JSON.stringify(onlineUsers))
-    }
-})

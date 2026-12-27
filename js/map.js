@@ -2,6 +2,8 @@
 import { supabase } from './supabase.js'
 import { getCurrentUser } from './auth.js'
 
+const safeText = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+
 export function initMap(user) {
     var map, userMarker, userLocation = null, allPins = [], sharingActive = false, sharingMarker = null, sharingTimer = null, sharingWatchId = null, sharingStartTime = null
 
@@ -115,9 +117,9 @@ export function initMap(user) {
         if (!map) return
         var old = allPins.find(function(x) { return x.id === 'share-'+share.user_id }); if (old && old.marker) map.removeLayer(old.marker)
         allPins = allPins.filter(function(x) { return x.id !== 'share-'+share.user_id })
-        var av = share.user_avatar || '👤', avImg = (av.indexOf('/')>=0||av.indexOf('.')>=0) ? '<img src="'+av+'" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:2px solid #2ed573;">' : av
+        var av = /^assets\/avatars\/[a-z0-9_-]+\.png$/i.test(share.user_avatar || '') ? share.user_avatar : '👤', avImg = (av.indexOf('/')>=0||av.indexOf('.')>=0) ? '<img src="'+av+'" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:2px solid #2ed573;">' : av
         var marker = L.marker([share.lat, share.lng], { icon: L.divIcon({ html: '<div style="width:36px;height:36px;border-radius:50%;background:rgba(46,213,115,0.3);display:flex;align-items:center;justify-content:center;">'+avImg+'<div style="position:absolute;bottom:-3px;left:50%;transform:translateX(-50%);width:10px;height:10px;background:#2ed573;border-radius:50%;border:2px solid #fff;"></div></div>', className: 'friend-marker', iconSize: [36,46], iconAnchor: [18,46] }) }).addTo(map)
-        marker.bindPopup('<div style="text-align:center;"><b>'+(share.user_name||'ناشناس')+'</b><br><span style="color:#2ed573;">🟢 اشتراک</span><br><button onclick="window.navigateTo('+share.lat+','+share.lng+',\''+(share.user_name||'')+'\')" style="margin-top:6px;padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:20px;cursor:pointer;font-size:12px;">🧭 مسیریابی</button></div>')
+        marker.bindPopup('<div style="text-align:center;"><b>'+safeText(share.user_name||'ناشناس')+'</b><br><span style="color:#2ed573;">🟢 اشتراک</span><br><button onclick="window.navigateTo('+share.lat+','+share.lng+')" style="margin-top:6px;padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:20px;cursor:pointer;font-size:12px;">🧭 مسیریابی</button></div>')
         allPins.push({ id: 'share-'+share.user_id, marker: marker })
     }
 
@@ -140,7 +142,7 @@ export function initMap(user) {
     function addPinToMap(pin) {
         var cu = getCurrentUser(), isOwner = pin.user_id === (cu?cu.id:'')
         var marker = L.marker([pin.latitude, pin.longitude], { icon: L.divIcon({ html: '<div style="font-size:28px;">📌</div>', className: 'pin-marker', iconSize: [28,28] }) }).addTo(map)
-        var popup = '<div style="text-align:center;"><b>📌 '+pin.name+'</b><br><small>'+(pin.user_name||'ناشناس')+'</small><br><button onclick="window.navigateTo('+pin.latitude+','+pin.longitude+',\''+(pin.name||'')+'\')" style="margin-top:6px;padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:20px;cursor:pointer;font-size:12px;">🧭 مسیریابی</button>'
+        var popup = '<div style="text-align:center;"><b>📌 '+safeText(pin.name)+'</b><br><small>'+safeText(pin.user_name||'ناشناس')+'</small><br><button onclick="window.navigateTo('+pin.latitude+','+pin.longitude+')" style="margin-top:6px;padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:20px;cursor:pointer;font-size:12px;">🧭 مسیریابی</button>'
         if (isOwner) popup += '<br><button onclick="window.deletePin('+pin.id+')" style="margin-top:6px;padding:6px 14px;background:#ff4757;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:12px;">🗑️ حذف</button>'
         popup += '</div>'; marker.bindPopup(popup); allPins.push({ id: pin.id, marker: marker })
     }

@@ -2,6 +2,8 @@
 import { supabase } from './supabase.js'
 import { getCurrentUser, isAdmin } from './auth.js'
 
+const safeText = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+
 let channel = null
 let eventsCache = []
 let shownMonth = null
@@ -133,13 +135,13 @@ function renderEventsForSelected() {
             <div class="cal-event-card">
                 <span class="cal-event-icon">${icon}</span>
                 <div class="cal-event-body">
-                    <div class="cal-event-title">${e.title}</div>
+                    <div class="cal-event-title">${safeText(e.title)}</div>
                     <div class="cal-event-meta">
-                        ${e.event_time ? '🕒 ' + e.event_time + ' · ' : ''}
+                        ${e.event_time ? '🕒 ' + safeText(e.event_time) + ' · ' : ''}
                         ${new Date(e.event_date).toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long' })}
                         ${isToday ? '<span class="cal-today-chip">امروز</span>' : ''}
                     </div>
-                    <div class="cal-event-creator">توسط ${e.created_by_name || 'ناشناس'}</div>
+                    <div class="cal-event-creator">توسط ${safeText(e.created_by_name || 'ناشناس')}</div>
                 </div>
                 ${canDelete ? `<button class="cal-event-del" onclick="window.calDeleteEvent('${e.id}')" title="حذف">🗑️</button>` : ''}
             </div>`

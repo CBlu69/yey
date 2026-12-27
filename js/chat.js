@@ -1,8 +1,10 @@
 // js/chat.js - نسخه نهایی کامل با Seen و همه امکانات
-import { supabase } from './supabase.js'
+import { supabase, mediaRef, mediaUrl } from './supabase.js'
 import { getCurrentUser, isAdmin } from './auth.js'
 import { ALLOWED_USERS, USERS_DATABASE, currentUserName } from './config.js'
 import { isOnline } from './presence.js'
+
+const safeText = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 
 let currentChatType = 'group'
 let currentGroupId = null
@@ -29,10 +31,10 @@ const REACTION_EMOJIS = ['👍', '👎', '❤️', '🔥', '🥰', '👏', '😁
 
 function getAvatarHTML(avatar, size = 22) {
     if (!avatar) return '👤'
-    if (avatar.includes('/') || avatar.includes('.png') || avatar.includes('.jpg') || avatar.includes('.jpeg') || avatar.includes('.gif')) {
+    if (/^assets\/avatars\/[a-z0-9_-]+\.png$/i.test(avatar)) {
         return `<img src="${avatar}" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-left:4px;">`
     }
-    return avatar
+    return safeText(avatar)
 }
 
 function addLongPress(element, callback, duration = 500) {
@@ -53,6 +55,7 @@ export function initChat(user) {
     if (!messagesContainer || !chatForm || !messageInput) return
 
     let editingMessageId = null
+    let loadingDefaultGroup = false
     const readMarkedIds = new Set()
 
     // ==================== آنلاین/آفلاین ====================
@@ -184,7 +187,7 @@ export function initChat(user) {
     // ==================== Real-time Polls ====================
     supabase.channel('poll-updates')
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'polls' }, (payload) => {
-            if (currentChatType === 'group') {
+            if (currentChatType === 'group' && payload.new.group_id === currentGroupId) {
                 if (!document.getElementById(`poll-${payload.new.id}`)) {
                     displayPoll(payload.new)
                     scrollToBottom()
@@ -203,39 +206,74 @@ export function initChat(user) {
         .subscribe()
 
     // ==================== ارسال پیام ====================
+    let sending = false
     chatForm.addEventListener('submit', async (e) => {
         e.preventDefault()
-        const content = messageInput.value.trim()
-        if (!content) return
+        const draft = messageInput.value
+        const content = draft.trim()
+        if (!content || sending) return
         const cu = getCurrentUser()
         if (!cu) return
-
-        if (editingMessageId) {
-            await supabase.from('messages').update({ content, edited: true }).eq('id', editingMessageId)
-            editingMessageId = null
-            messageInput.placeholder = 'پیامت رو بنویس...'
-            chatForm.querySelector('button[type="submit"]').innerHTML = '<img src="assets/icons/send.png" alt="ارسال" style="width:20px;height:20px;object-fit:contain;">'
-        } else {
-            const msg = {
-                content,
-                user_id: String(cu.id),
-                user_name: cu.name,
-                user_avatar: cu.avatar || '👤',
-                user_color: cu.color || '#d4a017',
-                chat_type: currentChatType,
-                reply_to: replyingTo
-            }
-            if (currentChatType === 'group') msg.group_id = currentGroupId
-            else msg.receiver_id = currentReceiverId
-            await supabase.from('messages').insert([msg])
-            cancelReply()
+        if (!editingMessageId && !(currentChatType === 'group' ? currentGroupId : currentReceiverId)) {
+            window.showToast('چت هنوز به سرور وصل نیست. اینترنت رو بررسی کن و دوباره تلاش کن.', 'error', 5000)
+            if (currentChatType === 'group') loadGroupChat()
+            return
         }
-        messageInput.value = ''
+
+        const chatKey = getChatKey()
+        const editingId = editingMessageId
+        const reply = replyingTo
+        const sendBtn = chatForm.querySelector('button[type="submit"]')
+        sending = true
+        if (sendBtn) sendBtn.disabled = true
+        try {
+            if (editingId) {
+                const { error } = await supabase.from('messages').update({ content, edited: true }).eq('id', editingId)
+                if (error) throw error
+                if (editingMessageId === editingId) {
+                    const existing = document.getElementById(`msg-${editingId}`)?.querySelector('.msg-content')
+                    if (existing) existing.textContent = content
+                    editingMessageId = null
+                    messageInput.placeholder = 'پیامت رو بنویس...'
+                    if (sendBtn) sendBtn.innerHTML = '<img src="assets/icons/send.png" alt="ارسال" style="width:20px;height:20px;object-fit:contain;">'
+                }
+            } else {
+                const msg = {
+                    content,
+                    user_id: String(cu.id),
+                    user_name: cu.name,
+                    user_avatar: cu.avatar || '👤',
+                    user_color: cu.color || '#d4a017',
+                    chat_type: currentChatType,
+                    reply_to: reply
+                }
+                if (currentChatType === 'group') msg.group_id = currentGroupId
+                else msg.receiver_id = currentReceiverId
+                const { data, error } = await supabase.from('messages').insert([msg]).select()
+                if (error) throw error
+                // پاسخ HTTP هم پیام ثبت‌شده را نشان می‌دهد، حتی اگر Realtime قطع باشد.
+                if (getChatKey() === chatKey) {
+                    for (const saved of data || []) {
+                        if (!document.getElementById(`msg-${saved.id}`)) displayMessage(saved)
+                    }
+                    scrollToBottom()
+                    if (replyingTo === reply) window.cancelReply()
+                }
+            }
+            if (getChatKey() === chatKey && messageInput.value === draft) messageInput.value = ''
+        } catch (error) {
+            console.error('Message send failed:', error)
+            const code = error?.code && /^[a-zA-Z0-9_]{1,20}$/.test(error.code) ? ` (${error.code})` : ''
+            window.showToast('پیام ارسال نشد؛ اتصال به سرور یا مجوز ارسال رو بررسی کن.' + code, 'error', 5000)
+        } finally {
+            sending = false
+            if (sendBtn) sendBtn.disabled = false
+        }
     })
 
     messageInput.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            if (replyingTo) cancelReply()
+            if (replyingTo) window.cancelReply()
             if (editingMessageId) {
                 editingMessageId = null
                 messageInput.value = ''
@@ -343,8 +381,8 @@ export function initChat(user) {
         container.innerHTML = `
             <div class="reply-preview">
                 <div>
-                    <div class="reply-user">↩ ${userName}</div>
-                    <div class="reply-content">${(content || '').substring(0, 50)}</div>
+                    <div class="reply-user">↩ ${safeText(userName)}</div>
+                    <div class="reply-content">${safeText((content || '').substring(0, 50))}</div>
                 </div>
                 <button class="cancel-reply" onclick="window.cancelReply()">✕</button>
             </div>`
@@ -392,7 +430,7 @@ export function initChat(user) {
         const pinDiv = document.createElement('div')
         pinDiv.className = 'pinned-message'
         pinDiv.id = `pinned-${msg.id}`
-        pinDiv.innerHTML = `<span class="pin-icon"><img src="assets/icons/pin.png" style="width:14px;height:14px;object-fit:contain;vertical-align:middle;"></span><span class="pin-content">${currentUserName(msg.user_name)}: ${(msg.content || '').substring(0, 40)}</span><button class="pin-close" onclick="window.unpinMessage('${msg.id}')">✕</button>`
+        pinDiv.innerHTML = `<span class="pin-icon"><img src="assets/icons/pin.png" style="width:14px;height:14px;object-fit:contain;vertical-align:middle;"></span><span class="pin-content">${currentUserName(msg.user_name)}: ${safeText((msg.content || '').substring(0, 40))}</span><button class="pin-close" onclick="window.unpinMessage('${msg.id}')">✕</button>`
         messagesContainer.parentNode.insertBefore(pinDiv, messagesContainer)
     }
 
@@ -427,11 +465,11 @@ export function initChat(user) {
         const { data } = await supabase.from('message_reactions').select('*').eq('message_id', msgId)
         if (!data || data.length === 0) { reactionsDiv.innerHTML = ''; return }
         const grouped = {}
-        data.forEach(r => { if (!grouped[r.reaction]) grouped[r.reaction] = { count: 0, users: [] }; grouped[r.reaction].count++; grouped[r.reaction].users.push(currentUserName(r.user_name)) })
+        data.filter(r => REACTION_EMOJIS.includes(r.reaction)).forEach(r => { if (!grouped[r.reaction]) grouped[r.reaction] = { count: 0, users: [] }; grouped[r.reaction].count++; grouped[r.reaction].users.push(currentUserName(r.user_name)) })
         const cu = getCurrentUser(), currentUserId = String(cu?.id)
         reactionsDiv.innerHTML = Object.entries(grouped).map(([emoji, info]) => {
             const isActive = data.some(r => r.user_id === currentUserId && r.reaction === emoji)
-            return `<span class="reaction-badge ${isActive ? 'active' : ''}" onclick="window.addReaction('${msgId}','${emoji}')" title="${info.users.join(', ')}">${emoji} ${info.count}${isActive ? `<span class="reaction-remove" onclick="event.stopPropagation(); window.removeReaction('${msgId}','${emoji}')" title="حذف واکنش">×</span>` : ''}</span>`
+            return `<span class="reaction-badge ${isActive ? 'active' : ''}" onclick="window.addReaction('${msgId}','${emoji}')" title="${safeText(info.users.join(', '))}">${emoji} ${info.count}${isActive ? `<span class="reaction-remove" onclick="event.stopPropagation(); window.removeReaction('${msgId}','${emoji}')" title="حذف واکنش">×</span>` : ''}</span>`
         }).join('')
     }
 
@@ -479,10 +517,10 @@ export function initChat(user) {
         const audioBlob = new Blob(chunks, { type: mediaRecorder?.mimeType || 'audio/webm' }); if (audioBlob.size === 0) { window.showToast('صدا ضبط نشد', 'error'); return }
         window.showToast('در حال ارسال ویس...')
         try {
-            const cu = getCurrentUser(); if (!cu) return; const fileName = `voice_${Date.now()}.${recordingExt}`; const { error } = await supabase.storage.from('voice-messages').upload(fileName, audioBlob); if (error) { window.showToast('خطا در آپلود ویس', 'error'); return }
-            const { data: urlData } = supabase.storage.from('voice-messages').getPublicUrl(fileName); const msg = { user_id: String(cu.id), user_name: cu.name, audio_url: urlData.publicUrl, duration: seconds }
+            const cu = getCurrentUser(); if (!cu) return; const fileName = `${cu.id}/${crypto.randomUUID()}.${recordingExt}`; const { error } = await supabase.storage.from('voice-messages').upload(fileName, audioBlob); if (error) { window.showToast('خطا در آپلود ویس', 'error'); return }
+            const msg = { user_id: String(cu.id), user_name: cu.name, user_avatar: cu.avatar, audio_url: mediaRef('voice-messages', fileName), duration: seconds }
             if (await checkVoiceSchema()) { msg.user_avatar = cu.avatar || '👤'; msg.chat_type = currentChatType; if (currentChatType === 'group') msg.group_id = currentGroupId; else msg.receiver_id = currentReceiverId }
-            const { error: insErr } = await supabase.from('voice_messages').insert([msg]); if (insErr) window.showToast('خطا در ارسال ویس', 'error')
+            const { error: insErr } = await supabase.from('voice_messages').insert([msg]); if (insErr) { await supabase.storage.from('voice-messages').remove([fileName]); window.showToast('خطا در ارسال ویس', 'error') }
         } catch (err) { window.showToast('خطا در ارسال ویس', 'error') }
     }
 
@@ -494,7 +532,7 @@ export function initChat(user) {
         const cu = getCurrentUser(), isSent = msg.user_id === String(cu.id); const div = document.createElement('div'); div.className = `message ${isSent ? 'sent' : 'received'}`; div.id = `msg-${msg.id}`; div.style.position = 'relative'; if (index !== undefined) div.style.animationDelay = Math.min(index, 40) * 40 + 'ms'; div.dataset.audioUrl = msg.audio_url || ''
         div.addEventListener('contextmenu', (e) => { e.preventDefault(); showVoiceMenu(msg.id, e) }); addLongPress(div, (e) => { e.preventDefault(); showVoiceMenu(msg.id, e) })
         const bars = voiceWaveBars(msg.id || msg.audio_url, 24), avatar = msg.user_avatar || USERS_DATABASE[currentUserName(msg.user_name)]?.avatar
-        div.innerHTML = `<div class="sender">${getAvatarHTML(avatar)} ${currentUserName(msg.user_name) || 'ناشناس'}</div><div class="voice-message"><button class="voice-play-btn" data-voice-id="${msg.id}" onclick="window.playVoice(this,'${msg.audio_url}')"><img src="assets/icons/play.png" style="width:16px;height:16px;object-fit:contain;"></button><div class="voice-player"><div class="voice-wave"><div class="voice-wave-bars">${bars}</div><div class="voice-wave-progress"><div class="voice-wave-bars">${bars}</div></div></div><div class="voice-player-footer"><span class="voice-duration">${formatTime(msg.duration)}</span><span class="voice-time-remaining" style="display:none;"></span></div></div></div>`
+        div.innerHTML = `<div class="sender">${getAvatarHTML(avatar)} ${safeText(currentUserName(msg.user_name) || 'ناشناس')}</div><div class="voice-message"><button class="voice-play-btn" data-voice-id="${msg.id}" onclick="window.playVoice(this,'${safeText(String(msg.audio_url || '').replace(/[^a-zA-Z0-9./_-]/g, ''))}')"><img src="assets/icons/play.png" style="width:16px;height:16px;object-fit:contain;"></button><div class="voice-player"><div class="voice-wave"><div class="voice-wave-bars">${bars}</div><div class="voice-wave-progress"><div class="voice-wave-bars">${bars}</div></div></div><div class="voice-player-footer"><span class="voice-duration">${formatTime(msg.duration)}</span><span class="voice-time-remaining" style="display:none;"></span></div></div></div>`
         messagesContainer.appendChild(div)
     }
 
@@ -506,10 +544,10 @@ export function initChat(user) {
         menu.querySelectorAll('.menu-item').forEach(item => { item.addEventListener('click', async (e) => { const action = item.dataset.action; menu.remove(); if (action === 'reply') window.replyToMessage(msgId, senderName, '🎤 پیام صوتی'); else if (action === 'react') window.toggleReactionPicker(msgId, e); else if (action === 'delete') window.deleteVoice(msgId, msgEl.dataset.audioUrl) }) })
     }
 
-    window.deleteVoice = async (voiceId, audioUrl) => { const confirmed = await window.showConfirm('ویس حذف بشه؟', 'حذف ویس'); if (!confirmed) return; const el = document.getElementById(`msg-${voiceId}`); if (!audioUrl && el) audioUrl = el.dataset.audioUrl || ''; const { error } = await supabase.from('voice_messages').delete().eq('id', voiceId); if (audioUrl) { const p = audioUrl.split('/'); const f = p[p.length - 1]; if (f) await supabase.storage.from('voice-messages').remove([f]) }; if (!error) { document.getElementById(`msg-${voiceId}`)?.remove(); window.showToast('ویس حذف شد', 'success') } else { window.showToast('خطا در حذف ویس', 'error') } }
+    window.deleteVoice = async (voiceId, audioUrl) => { const confirmed = await window.showConfirm('ویس حذف بشه؟', 'حذف ویس'); if (!confirmed) return; const el = document.getElementById(`msg-${voiceId}`); if (!audioUrl && el) audioUrl = el.dataset.audioUrl || ''; const { error } = await supabase.from('voice_messages').delete().eq('id', voiceId); if (audioUrl) { if (audioUrl.startsWith('voice-messages/')) await supabase.storage.from('voice-messages').remove([audioUrl.slice('voice-messages/'.length)]) }; if (!error) { document.getElementById(`msg-${voiceId}`)?.remove(); window.showToast('ویس حذف شد', 'success') } else { window.showToast('خطا در حذف ویس', 'error') } }
 
     let currentVoice = null
-    window.playVoice = (btn, url) => { const wave = btn.closest('.voice-message')?.querySelector('.voice-wave'); if (currentVoice && currentVoice.btn === btn) { if (currentVoice.audio.paused) { currentVoice.audio.play(); setVoiceBtn(btn, true) } else { currentVoice.audio.pause(); setVoiceBtn(btn, false) }; return }; stopAllVoices(); const audio = new Audio(url); currentVoice = { audio, btn, wave }; setVoiceBtn(btn, true); audio.addEventListener('timeupdate', () => { if (wave && audio.duration) { const pct = Math.min(100, (audio.currentTime / audio.duration) * 100); wave.classList.add('playing'); wave.style.setProperty('--vp', pct + '%') }; const rem = wave?.querySelector('.voice-time-remaining'); if (rem && audio.duration) { rem.style.display = ''; rem.textContent = formatTime(audio.duration - audio.currentTime) } }); audio.addEventListener('loadedmetadata', () => { const rem = wave?.querySelector('.voice-time-remaining'); if (rem && audio.duration) { rem.style.display = ''; rem.textContent = formatTime(audio.duration) } }); audio.addEventListener('ended', () => stopAllVoices()); audio.addEventListener('error', () => { window.showToast('پخش ویس ممکن نشد', 'error'); stopAllVoices() }); audio.play().catch(() => { window.showToast('پخش ویس ممکن نشد', 'error'); stopAllVoices() }) }
+    window.playVoice = async (btn, ref) => { const wave = btn.closest('.voice-message')?.querySelector('.voice-wave'); if (currentVoice && currentVoice.btn === btn) { if (currentVoice.audio.paused) { currentVoice.audio.play(); setVoiceBtn(btn, true) } else { currentVoice.audio.pause(); setVoiceBtn(btn, false) }; return }; stopAllVoices(); const url = await mediaUrl(ref, 'voice-messages'); if (!url) { window.showToast('پخش ویس ممکن نشد', 'error'); return }; const audio = new Audio(url); currentVoice = { audio, btn, wave }; setVoiceBtn(btn, true); audio.addEventListener('timeupdate', () => { if (wave && audio.duration) { const pct = Math.min(100, (audio.currentTime / audio.duration) * 100); wave.classList.add('playing'); wave.style.setProperty('--vp', pct + '%') }; const rem = wave?.querySelector('.voice-time-remaining'); if (rem && audio.duration) { rem.style.display = ''; rem.textContent = formatTime(audio.duration - audio.currentTime) } }); audio.addEventListener('loadedmetadata', () => { const rem = wave?.querySelector('.voice-time-remaining'); if (rem && audio.duration) { rem.style.display = ''; rem.textContent = formatTime(audio.duration) } }); audio.addEventListener('ended', () => stopAllVoices()); audio.addEventListener('error', () => { window.showToast('پخش ویس ممکن نشد', 'error'); stopAllVoices() }); audio.play().catch(() => { window.showToast('پخش ویس ممکن نشد', 'error'); stopAllVoices() }) }
     function stopAllVoices() { if (currentVoice) { try { currentVoice.audio.pause() } catch (e) { } }; currentVoice = null; document.querySelectorAll('.voice-play-btn.playing').forEach(b => setVoiceBtn(b, false)); document.querySelectorAll('.voice-wave.playing').forEach(w => { w.classList.remove('playing'); w.style.setProperty('--vp', '0%') }); document.querySelectorAll('.voice-time-remaining').forEach(el => { el.style.display = 'none' }) }
     function setVoiceBtn(btn, playing) { btn.classList.toggle('playing', playing); btn.innerHTML = playing ? '<img src="assets/icons/pause.png" style="width:16px;height:16px;object-fit:contain;">' : '<img src="assets/icons/play.png" style="width:16px;height:16px;object-fit:contain;">' }
 
@@ -521,7 +559,7 @@ export function initChat(user) {
         overlay.innerHTML = `<div class="custom-modal" style="max-width:450px;"><span class="modal-icon"><img src="assets/icons/poll.png" style="width:40px;height:40px;object-fit:contain;"></span><div class="modal-title">نظرسنجی جدید</div><div class="modal-message"><input type="text" id="poll-question" class="prompt-input" placeholder="سوال..." style="margin-bottom:12px;"><div id="poll-options-container"><input type="text" class="poll-option-input prompt-input" placeholder="گزینه ۱" style="margin-bottom:8px;"><input type="text" class="poll-option-input prompt-input" placeholder="گزینه ۲" style="margin-bottom:8px;"></div><button class="modal-btn cancel" id="add-poll-option" style="width:100%;margin-bottom:12px;"><img src="assets/icons/add.png" style="width:14px;height:14px;object-fit:contain;vertical-align:middle;margin-left:4px;"> افزودن گزینه</button></div><div class="modal-buttons"><button class="modal-btn primary" id="create-poll-btn"><img src="assets/icons/poll.png" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;margin-left:4px;"> ایجاد</button><button class="modal-btn cancel" onclick="this.closest('.modal-overlay').remove()">لغو</button></div></div>`
         document.body.appendChild(overlay)
         overlay.querySelector('#add-poll-option').addEventListener('click', () => { const c = overlay.querySelector('#poll-options-container'); const i = document.createElement('input'); i.type = 'text'; i.className = 'poll-option-input prompt-input'; i.placeholder = `گزینه ${c.children.length + 1}`; i.style.marginBottom = '8px'; c.appendChild(i) })
-        overlay.querySelector('#create-poll-btn').addEventListener('click', async () => { const q = overlay.querySelector('#poll-question').value.trim(); if (!q) { window.showToast('سوال رو بنویس', 'warning'); return }; const opts = Array.from(overlay.querySelectorAll('.poll-option-input')).map(i => i.value.trim()).filter(o => o); if (opts.length < 2) { window.showToast('حداقل ۲ گزینه لازمه', 'warning'); return }; const cu = getCurrentUser(); await supabase.from('polls').insert([{ question: q, options: JSON.stringify(opts), created_by: cu.name }]); overlay.remove(); window.showToast('نظرسنجی ایجاد شد 📊', 'success') })
+        overlay.querySelector('#create-poll-btn').addEventListener('click', async () => { if (currentChatType !== 'group' || !currentGroupId) { window.showToast('نظرسنجی فقط در گروه ساخته می‌شود', 'warning'); return }; const q = overlay.querySelector('#poll-question').value.trim(); if (!q) { window.showToast('سوال رو بنویس', 'warning'); return }; const opts = Array.from(overlay.querySelectorAll('.poll-option-input')).map(i => i.value.trim()).filter(o => o); if (opts.length < 2) { window.showToast('حداقل ۲ گزینه لازمه', 'warning'); return }; const cu = getCurrentUser(); const { error } = await supabase.from('polls').insert([{ question: q, options: opts, created_by: cu.name, group_id: currentGroupId }]); if (error) { window.showToast('نظرسنجی ذخیره نشد', 'error'); return }; overlay.remove(); loadPolls(); window.showToast('نظرسنجی ایجاد شد 📊', 'success') })
         overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove() })
     }
 
@@ -538,7 +576,7 @@ export function initChat(user) {
     // ==================== ارسال فایل ====================
     function setupChatFileInput() { const i = document.getElementById('chat-file-input'); if (!i) return; i.addEventListener('change', async () => { const files = Array.from(i.files || []); i.value = ''; if (files.length === 0) return; for (const f of files) await uploadAndSendAttachment(f) }) }
 
-    async function uploadAndSendAttachment(file) { const cu = getCurrentUser(); if (!cu) return; const cols = await checkMsgSchema(); if (!cols.attachment) { window.showToast('⚠️ برای ارسال فایل، اسکریپت sql/setup-all.sql را اجرا کن', 'error', 5000); return }; const ext = (file.name.split('.').pop() || 'bin').toLowerCase(); const path = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`; window.showToast(`در حال ارسال ${file.name}...`, 'info'); let { error } = await supabase.storage.from('chat-files').upload(path, file); if (error) { window.showToast('⚠️ باکت chat-files ساخته نشده', 'error', 5000); return }; const { data: urlData } = supabase.storage.from('chat-files').getPublicUrl(path); const msg = { content: '', user_id: String(cu.id), user_name: cu.name, user_avatar: cu.avatar || '👤', user_color: cu.color || '#d4a017', chat_type: currentChatType, attachment_url: urlData.publicUrl, attachment_type: file.type || (isImageExt(ext) ? 'image/' + ext : 'application/octet-stream'), attachment_name: file.name, reply_to: replyingTo }; if (currentChatType === 'group') msg.group_id = currentGroupId; else msg.receiver_id = currentReceiverId; const { error: insErr } = await supabase.from('messages').insert([msg]); if (insErr) { window.showToast('خطا در ارسال فایل', 'error'); await supabase.storage.from('chat-files').remove([path]); return }; cancelReply(); window.showToast('فایل ارسال شد ✅', 'success') }
+    async function uploadAndSendAttachment(file) { const cu = getCurrentUser(); if (!cu) return; const cols = await checkMsgSchema(); if (!cols.attachment) { window.showToast('⚠️ برای ارسال فایل، اسکریپت sql/setup-all.sql را اجرا کن', 'error', 5000); return }; const ext = (file.name.split('.').pop() || 'bin').toLowerCase(); const path = `${cu.id}/${crypto.randomUUID()}.${ext.replace(/[^a-z0-9]/g, '') || 'bin'}`; window.showToast(`در حال ارسال ${file.name}...`, 'info'); let { error } = await supabase.storage.from('chat-files').upload(path, file); if (error) { window.showToast('⚠️ باکت chat-files ساخته نشده', 'error', 5000); return }; const msg = { content: '', user_id: String(cu.id), user_name: cu.name, user_avatar: cu.avatar || '👤', user_color: cu.color || '#d4a017', chat_type: currentChatType, attachment_url: mediaRef('chat-files', path), attachment_type: file.type || (isImageExt(ext) ? 'image/' + ext : 'application/octet-stream'), attachment_name: file.name, reply_to: replyingTo }; if (currentChatType === 'group') msg.group_id = currentGroupId; else msg.receiver_id = currentReceiverId; const { error: insErr } = await supabase.from('messages').insert([msg]); if (insErr) { window.showToast('خطا در ارسال فایل', 'error'); await supabase.storage.from('chat-files').remove([path]); return }; window.cancelReply(); window.showToast('فایل ارسال شد ✅', 'success') }
     function isImageExt(ext) { return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'heic'].includes(ext.toLowerCase()) }
 
     let msgSchema = { checked: false, attachment: false, location: false }
@@ -564,7 +602,7 @@ export function initChat(user) {
             else msg.receiver_id = currentReceiverId
             const { error } = await supabase.from('messages').insert([msg])
             if (error) { window.showToast('خطا در ارسال موقعیت', 'error'); return }
-            cancelReply()
+            window.cancelReply()
             window.showToast('📍 موقعیت ارسال شد', 'success')
         } catch (err) {
             window.showToast('موقعیت در دسترس نیست', 'error')
@@ -662,13 +700,13 @@ export function initChat(user) {
 
     async function refreshPoll(pollId) {
         const cd = document.getElementById(`poll-content-${pollId}`); if (!cd) return; const { data: poll } = await supabase.from('polls').select('*').eq('id', pollId).single(); if (!poll) return; const { data: votes } = await supabase.from('poll_votes').select('*').eq('poll_id', pollId); const opts = typeof poll.options === 'string' ? JSON.parse(poll.options) : poll.options; const total = votes?.length || 0; const cu = getCurrentUser(); const uv = votes?.find(v => v.user_id === String(cu.id)); const canDel = cu?.name === poll.created_by || isAdmin()
-        cd.innerHTML = `<div class="poll-question">📊 ${poll.question}</div><div class="poll-options">${opts.map((opt, i) => { const vc = votes?.filter(v => v.option_index === i).length || 0; const pct = total > 0 ? Math.round((vc / total) * 100) : 0; return `<div class="poll-option ${uv?.option_index === i ? 'voted' : ''}" onclick="window.votePoll('${pollId}',${i})"><div class="poll-option-bar" style="width:${pct}%"></div><span class="poll-option-text">${opt}</span><span class="poll-option-votes">${vc} (${pct}%)</span></div>` }).join('')}</div><div class="poll-footer"><span>${total} رأی</span><span>توسط ${poll.created_by}</span>${canDel ? `<button onclick="window.deletePoll('${pollId}')" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:2px 8px;"><img src="assets/icons/delete.png" style="width:14px;height:14px;object-fit:contain;"></button>` : ''}</div>`
+        cd.innerHTML = `<div class="poll-question">📊 ${safeText(poll.question)}</div><div class="poll-options">${opts.map((opt, i) => { const vc = votes?.filter(v => v.option_index === i).length || 0; const pct = total > 0 ? Math.round((vc / total) * 100) : 0; return `<div class="poll-option ${uv?.option_index === i ? 'voted' : ''}" onclick="window.votePoll('${pollId}',${i})"><div class="poll-option-bar" style="width:${pct}%"></div><span class="poll-option-text">${safeText(opt)}</span><span class="poll-option-votes">${vc} (${pct}%)</span></div>` }).join('')}</div><div class="poll-footer"><span>${total} رأی</span><span>توسط ${safeText(poll.created_by)}</span>${canDel ? `<button onclick="window.deletePoll('${pollId}')" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:14px;padding:2px 8px;"><img src="assets/icons/delete.png" style="width:14px;height:14px;object-fit:contain;"></button>` : ''}</div>`
     }
 
     window.votePoll = async (pollId, oi) => { const cu = getCurrentUser(); const { data: ex } = await supabase.from('poll_votes').select('*').eq('poll_id', pollId).eq('user_id', String(cu.id)); if (ex?.length > 0) await supabase.from('poll_votes').delete().eq('id', ex[0].id); await supabase.from('poll_votes').insert([{ poll_id: pollId, user_id: String(cu.id), option_index: oi }]) }
     window.deletePoll = async (pollId) => { if (!await window.showConfirm('نظرسنجی حذف بشه؟', 'حذف نظرسنجی')) return; await supabase.from('polls').delete().eq('id', pollId); window.showToast('نظرسنجی حذف شد', 'success') }
 
-    async function loadPolls() { const { data: polls } = await supabase.from('polls').select('*').order('created_at', { ascending: true }); if (polls) polls.forEach(p => { if (!document.getElementById(`poll-${p.id}`)) displayPoll(p) }) }
+    async function loadPolls() { const { data: polls } = await supabase.from('polls').select('*').eq('group_id', currentGroupId).order('created_at', { ascending: true }); if (polls) polls.forEach(p => { if (!document.getElementById(`poll-${p.id}`)) displayPoll(p) }) }
 
     // ==================== منوی پیام ====================
     function positionContextMenu(menu, msgEl) { document.body.appendChild(menu); const r = msgEl.getBoundingClientRect(), mr = menu.getBoundingClientRect(); let top = r.top - mr.height - 8; if (top < 8) top = Math.min(r.bottom + 8, window.innerHeight - mr.height - 8); const left = Math.max(8, Math.min(r.left + r.width / 2 - mr.width / 2, window.innerWidth - mr.width - 8)); menu.style.position = 'fixed'; menu.style.top = top + 'px'; menu.style.left = left + 'px'; menu.style.margin = '0' }
@@ -704,19 +742,41 @@ export function initChat(user) {
         }
 
         let replyHTML = '', attachHTML = '', locationHTML = ''
-        if (msg.reply_to && msg.reply_to.id) replyHTML = `<div class="reply-reference" onclick="document.getElementById('msg-${msg.reply_to.id}')?.scrollIntoView({behavior:'smooth',block:'center'})"><div class="reply-ref-user">↩ ${currentUserName(msg.reply_to.user_name)}</div><div class="reply-ref-text">${(msg.reply_to.content || '').substring(0, 40)}</div></div>`
-        if (msg.attachment_url) {
-            if (String(msg.attachment_type || '').startsWith('image/')) attachHTML = `<div class="msg-attachment"><img src="${msg.attachment_url}" class="msg-image" alt="${msg.attachment_name || 'عکس'}" onclick="window.viewChatImage('${msg.attachment_url}')"></div>`
-            else attachHTML = `<a class="msg-file" href="${msg.attachment_url}" target="_blank" rel="noopener"><span class="msg-file-icon">${fileEmoji(msg.attachment_type, msg.attachment_name)}</span><span class="msg-file-name">${msg.attachment_name || 'فایل'}</span><span class="msg-file-dl">⬇</span></a>`
-        }
+        if (msg.reply_to && msg.reply_to.id) replyHTML = `<div class="reply-reference" onclick="document.getElementById('msg-${msg.reply_to.id}')?.scrollIntoView({behavior:'smooth',block:'center'})"><div class="reply-ref-user">↩ ${safeText(currentUserName(msg.reply_to.user_name))}</div><div class="reply-ref-text">${safeText((msg.reply_to.content || '').substring(0, 40))}</div></div>`
+        if (msg.attachment_url) attachHTML = '<div class="msg-attachment"></div>'
         if (msg.location_lat != null && msg.location_lng != null) locationHTML = `<div class="msg-location" onclick="window.openChatLocation(${msg.location_lat},${msg.location_lng})"><span class="msg-location-icon">📍</span><div class="msg-location-body"><div class="msg-location-title">موقعیت مکانی</div><div class="msg-location-coords">${Number(msg.location_lat).toFixed(5)}, ${Number(msg.location_lng).toFixed(5)}</div></div><span class="msg-location-open">🗺️</span></div>`
 
-        div.innerHTML = `<div class="sender">${getAvatarHTML(msg.user_avatar)} ${currentUserName(msg.user_name) || 'ناشناس'}</div>${replyHTML}${attachHTML}${locationHTML}<div class="msg-content"></div><div class="time">${time} ${seenHTML}${msg.edited ? ' <span class="edited-tag">ویرایش شده</span>' : ''}</div>`
+        div.innerHTML = `<div class="sender">${getAvatarHTML(msg.user_avatar)} ${safeText(currentUserName(msg.user_name) || 'ناشناس')}</div>${replyHTML}${attachHTML}${locationHTML}<div class="msg-content"></div><div class="time">${time} ${seenHTML}${msg.edited ? ' <span class="edited-tag">ویرایش شده</span>' : ''}</div>`
         div.querySelector('.msg-content').textContent = msg.content || ''
         messagesContainer.appendChild(div)
+        if (msg.attachment_url) renderAttachment(div.querySelector('.msg-attachment'), msg)
+
 
         if (currentChatType === 'private' && !isSent) markAsRead(msg.id)
         refreshReactions(msg.id)
+    }
+
+    async function renderAttachment(container, msg) {
+        if (!container) return
+        const name = msg.attachment_name || 'فایل'
+        const url = await mediaUrl(msg.attachment_url, 'chat-files')
+        if (!url) { container.textContent = 'فایل در دسترس نیست'; return }
+        if (String(msg.attachment_type || '').startsWith('image/')) {
+            const image = document.createElement('img')
+            image.className = 'msg-image'
+            image.alt = name
+            image.src = url
+            image.onclick = () => window.viewChatImage(url)
+            container.appendChild(image)
+        } else {
+            const link = document.createElement('a')
+            link.className = 'msg-file'
+            link.target = '_blank'
+            link.rel = 'noopener noreferrer'
+            link.href = url
+            link.textContent = `${fileEmoji(msg.attachment_type, name)} ${name} ⬇`
+            container.appendChild(link)
+        }
     }
 
     function fileEmoji(type, name) { const n = (name || '').toLowerCase(); if (n.includes('.pdf')) return '📄'; if (n.includes('.zip') || n.includes('.rar')) return '🗜️'; if (n.includes('.mp3') || n.includes('.wav') || n.includes('.m4a')) return '🎵'; if (n.includes('.mp4') || n.includes('.mkv') || n.includes('.mov')) return '🎬'; if (n.includes('.doc') || n.includes('.docx')) return '📝'; if (n.includes('.xls') || n.includes('.xlsx')) return '📊'; if (n.includes('.ppt') || n.includes('.pptx')) return '📽️'; if (String(type || '').includes('audio')) return '🎵'; if (String(type || '').includes('video')) return '🎬'; return '📁' }
@@ -732,17 +792,58 @@ export function initChat(user) {
     function updateUnreadBadges() { document.querySelectorAll('.unread-badge, .unread-count').forEach(el => el.remove()); document.querySelectorAll('.chat-tab').forEach(tab => { let key; const gid = tab.dataset.group, uid = tab.dataset.user; if (gid) key = `group-${gid}`; else if (uid) key = `private-${uid}`; else return; const count = unreadCounts[key] || 0; if (count > 0) { const badge = document.createElement('span'); badge.className = count === 1 ? 'unread-badge' : 'unread-count'; if (count > 1) badge.textContent = count > 99 ? '99+' : count; tab.style.position = 'relative'; tab.appendChild(badge) } }) }
 
     // ==================== گروه و چت ====================
-    async function loadGroupChat(groupId = null) { currentChatType = 'group'; if (groupId) { currentGroupId = groupId; const { data: group } = await supabase.from('chat_groups').select('*').eq('id', groupId).single(); if (chatHeader && group) chatHeader.innerHTML = `💬 ${group.name}`; clearUnreadFromDB(`group-${groupId}`); loadMessages(); loadPinnedMessage(); return }; let { data: groups } = await supabase.from('chat_groups').select('*').order('created_at', { ascending: true }).limit(1); if (!groups || groups.length === 0) { const cu = getCurrentUser(); const { data: newGroup } = await supabase.from('chat_groups').insert([{ name: 'گروه اصلی', creator_id: cu?.id, creator_name: cu?.name }]).select(); groups = newGroup }; currentGroupId = groups[0].id; currentReceiverId = null; if (chatHeader) chatHeader.innerHTML = `💬 ${groups[0].name}`; clearUnreadFromDB(`group-${currentGroupId}`); loadMessages(); loadPinnedMessage() }
+    async function loadGroupChat(groupId = null) {
+        if (loadingDefaultGroup) return
+        currentChatType = 'group'
+        currentGroupId = groupId
+        currentReceiverId = null
+        if (!groupId) loadingDefaultGroup = true
+        try {
+            let group
+            if (groupId) {
+                const result = await supabase.from('chat_groups').select('*').eq('id', groupId).single()
+                if (result.error) throw result.error
+                group = result.data
+            } else {
+                const result = await supabase.from('chat_groups').select('*').order('created_at', { ascending: true }).limit(1)
+                if (result.error) throw result.error
+                group = result.data?.[0]
+                if (!group) {
+                    const cu = getCurrentUser()
+                    const created = await supabase.from('chat_groups').insert([{ name: 'گروه اصلی', creator_id: cu?.id, creator_name: cu?.name }]).select()
+                    if (created.error) throw created.error
+                    group = created.data?.[0]
+                }
+            }
+            if (!group) throw new Error('No chat group available')
+            if (currentChatType !== 'group' || currentGroupId !== groupId) return
+            currentGroupId = group.id
+            if (chatHeader) chatHeader.textContent = `💬 ${group.name}`
+            clearUnreadFromDB(`group-${group.id}`)
+            loadMessages()
+            loadPinnedMessage()
+            setupGroupSelector()
+        } catch (error) {
+            console.error('Unable to load group:', error)
+            if (currentChatType === 'group' && currentGroupId === groupId) {
+                if (chatHeader) chatHeader.textContent = 'اتصال به چت برقرار نیست'
+                window.showToast('ارتباط با سرور برقرار نشد. دوباره تلاش کن.', 'error', 5000)
+            }
+        } finally {
+            if (!groupId) loadingDefaultGroup = false
+        }
+    }
 
     window.switchToPrivateChat = async (receiverId, receiverName) => { currentChatType = 'private'; currentReceiverId = receiverId; currentGroupId = null; const info = USERS_DATABASE[receiverName] || { avatar: '👤' }; const isOn = isOnline(receiverId); if (chatHeader) chatHeader.innerHTML = `${getAvatarHTML(info.avatar, 24)} ${receiverName} <span class="online-status ${isOn ? 'online' : 'offline'}">${isOn ? '🟢' : '⚫'}</span>`; clearUnreadFromDB(`private-${receiverId}`); loadMessages() }
 
-    window.switchToGroup = (groupId, groupName) => { currentChatType = 'group'; currentGroupId = groupId; currentReceiverId = null; if (chatHeader) chatHeader.innerHTML = `💬 ${groupName}`; document.querySelectorAll('.chat-tab').forEach(b => b.classList.remove('active')); document.querySelector(`.chat-tab[data-group="${groupId}"]`)?.classList.add('active'); clearUnreadFromDB(`group-${groupId}`); loadMessages(); loadPinnedMessage() }
+    window.switchToGroup = (groupId, groupName) => { currentChatType = 'group'; currentGroupId = groupId; currentReceiverId = null; if (chatHeader) chatHeader.innerHTML = `💬 ${safeText(groupName)}`; document.querySelectorAll('.chat-tab').forEach(b => b.classList.remove('active')); document.querySelector(`.chat-tab[data-group="${groupId}"]`)?.classList.add('active'); clearUnreadFromDB(`group-${groupId}`); loadMessages(); loadPinnedMessage() }
 
     window.deleteGroup = async (groupId, groupName) => { if (!isAdmin()) { window.showToast('فقط ادمین می‌تونه گروه رو حذف کنه', 'error'); return }; const confirmed = await window.showConfirm(`گروه "${groupName}" حذف بشه؟`, 'حذف گروه'); if (!confirmed) return; await supabase.from('chat_groups').delete().eq('id', groupId); window.showToast('گروه حذف شد ✅', 'success'); document.querySelector('.chat-selector')?.remove(); await setupGroupSelector(); loadGroupChat() }
 
     async function loadMessages() {
         document.querySelectorAll('.poll-container').forEach(el => el.remove()); messagesContainer.innerHTML = `<div class="skeleton-chat"><div class="skeleton-bubble received"></div><div class="skeleton-bubble sent"></div><div class="skeleton-bubble received"></div><div class="skeleton-bubble sent"></div><div class="skeleton-bubble received"></div></div>`
-        let query = supabase.from('messages').select('*').order('created_at', { ascending: true }).limit(100); if (currentChatType === 'group') query = query.eq('chat_type', 'group').eq('group_id', currentGroupId); else { const cu = getCurrentUser(); query = query.eq('chat_type', 'private').or(`and(user_id.eq.${String(cu.id)},receiver_id.eq.${currentReceiverId}),and(user_id.eq.${currentReceiverId},receiver_id.eq.${String(cu.id)})`) }; const { data } = await query
+        let query = supabase.from('messages').select('*').order('created_at', { ascending: false }).limit(100); if (currentChatType === 'group') query = query.eq('chat_type', 'group').eq('group_id', currentGroupId); else { const cu = getCurrentUser(); query = query.eq('chat_type', 'private').or(`and(user_id.eq.${String(cu.id)},receiver_id.eq.${currentReceiverId}),and(user_id.eq.${currentReceiverId},receiver_id.eq.${String(cu.id)})`) }; const { data, error } = await query
+        if (error) { messagesContainer.textContent = 'دریافت پیام‌ها از سرور ممکن نیست.'; return }
         let voices = []; if (await checkVoiceSchema()) { let vq = supabase.from('voice_messages').select('*'); if (currentChatType === 'group') vq = vq.eq('chat_type', 'group').eq('group_id', currentGroupId); else { const cu = getCurrentUser(); vq = vq.eq('chat_type', 'private').or(`and(user_id.eq.${String(cu.id)},receiver_id.eq.${currentReceiverId}),and(user_id.eq.${currentReceiverId},receiver_id.eq.${String(cu.id)})`) }; const { data: vd } = await vq; voices = vd || [] } else if (currentChatType === 'group') { const { data: vd } = await supabase.from('voice_messages').select('*').order('created_at', { ascending: true }); voices = vd || [] }
         const all = [...(data || []).map(m => ({ ...m, kind: 'text' })), ...voices.map(v => ({ ...v, kind: 'voice' }))].sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
         messagesContainer.innerHTML = ''; if (all.length > 0) all.forEach((msg, i) => msg.kind === 'voice' ? displayVoiceMessage(msg, i) : displayMessage(msg, i)); else messagesContainer.innerHTML = '<div style="text-align:center;color:#9d9dab;padding:40px;"><img src="assets/icons/empty-chat.png" style="width:40px;height:40px;object-fit:contain;display:block;margin:0 auto 12px;"><p>پیامی نیست</p></div>'
@@ -750,9 +851,9 @@ export function initChat(user) {
     }
 
     async function setupGroupSelector() {
-        const cc = document.querySelector('.chat-container'); if (!cc || document.querySelector('.chat-selector')) return; const { data: groups } = await supabase.from('chat_groups').select('*').order('created_at', { ascending: true }); const cun = getCurrentUser()?.name, admin = isAdmin(); const sel = document.createElement('div'); sel.className = 'chat-selector'
-        sel.innerHTML = `<div class="chat-tabs" id="chat-tabs">${(groups || []).map(g => `<div class="chat-tab-wrapper"><button class="chat-tab ${g.id === currentGroupId ? 'active' : ''}" data-group="${g.id}" onclick="window.switchToGroup('${g.id}', '${g.name}')"><img src="assets/icons/group.png" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;margin-left:4px;"> ${g.name}</button>${admin ? `<button class="delete-group-btn" onclick="event.stopPropagation(); window.deleteGroup('${g.id}', '${g.name}')" title="حذف">×</button>` : ''}</div>`).join('')}${ALLOWED_USERS.filter(n => n !== cun).map(name => { const info = USERS_DATABASE[name]; if (!info) return ''; return `<button class="chat-tab" data-user="${info.id}" onclick="window.switchToPrivateChat('${info.id}', '${name}'); document.querySelectorAll('.chat-tab').forEach(b=>b.classList.remove('active')); this.classList.add('active');">${getAvatarHTML(info.avatar, 20)} ${name}</button>` }).join('')}${admin ? `<button class="chat-tab admin-tab" onclick="window.showCreateGroupModal()" title="ساخت گروه جدید">➕</button>` : ''}<button class="chat-tab" onclick="window.showMembers()" title="اعضا و حضور"><img src="assets/icons/group.png" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;"></button></div>`
-        const he = document.querySelector('.chat-header'); if (he) he.after(sel); updateUnreadBadges()
+        const cc = document.querySelector('.chat-container'); if (!cc || document.querySelector('.chat-selector')) return; const { data: groups, error } = await supabase.from('chat_groups').select('*').order('created_at', { ascending: true }); if (error || document.querySelector('.chat-selector')) return; const cun = getCurrentUser()?.name, admin = isAdmin(); const sel = document.createElement('div'); sel.className = 'chat-selector'
+        sel.innerHTML = `<div class="chat-tabs" id="chat-tabs">${(groups || []).map(g => `<div class="chat-tab-wrapper"><button class="chat-tab ${g.id === currentGroupId ? 'active' : ''}" data-group="${g.id}" data-open-group="${g.id}"><img src="assets/icons/group.png" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;margin-left:4px;"> ${safeText(g.name)}</button>${admin ? `<button class="delete-group-btn" data-remove-group="${g.id}" title="حذف">×</button>` : ''}</div>`).join('')}${ALLOWED_USERS.filter(n => n !== cun).map(name => { const info = USERS_DATABASE[name]; if (!info) return ''; return `<button class="chat-tab" data-user="${info.id}" onclick="window.switchToPrivateChat('${info.id}', '${name}'); document.querySelectorAll('.chat-tab').forEach(b=>b.classList.remove('active')); this.classList.add('active');">${getAvatarHTML(info.avatar, 20)} ${name}</button>` }).join('')}${admin ? `<button class="chat-tab admin-tab" onclick="window.showCreateGroupModal()" title="ساخت گروه جدید">➕</button>` : ''}<button class="chat-tab" onclick="window.showMembers()" title="اعضا و حضور"><img src="assets/icons/group.png" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;"></button></div>`
+        for (const g of groups || []) { sel.querySelector(`[data-open-group="${g.id}"]`)?.addEventListener('click', () => window.switchToGroup(g.id, g.name)); sel.querySelector(`[data-remove-group="${g.id}"]`)?.addEventListener('click', () => window.deleteGroup(g.id, g.name)) }; const he = document.querySelector('.chat-header'); if (he) he.after(sel); updateUnreadBadges()
     }
 
     window.showCreateGroupModal = () => {

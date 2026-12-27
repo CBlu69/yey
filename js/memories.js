@@ -1,9 +1,9 @@
 // js/memories.js
-import { supabase } from './supabase.js'
+import { supabase, mediaRef, mediaUrl } from './supabase.js'
 import { getCurrentUser } from './auth.js'
 
 let realtimeSetup = false
-let migratingIds = new Set()
+const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 
 export function initMemories(user) {
     const memoriesGrid = document.getElementById('memories-grid')
@@ -33,20 +33,20 @@ export function initMemories(user) {
             try {
                 // آپلود مستقیم به Storage (نه دیتابیس — رفع کندی)
                 const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace('jpeg', 'jpg')
-                const path = `mem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`
+                const path = `${currentUser.id}/${crypto.randomUUID()}.${ext.replace(/[^a-z0-9]/g, '') || 'jpg'}`
                 const { error } = await supabase.storage.from('memories').upload(path, file)
                 if (error) {
-                    window.showToast('⚠️ باکت memories ساخته نشده؛ sql/setup-all.sql را اجرا کن', 'error', 5000)
+                    window.showToast('آپلود عکس انجام نشد.', 'error', 5000)
                     continue
                 }
-                const { data: urlData } = supabase.storage.from('memories').getPublicUrl(path)
-                await supabase.from('memories').insert([{
-                    image_url: urlData.publicUrl,
+                const { error: saveError } = await supabase.from('memories').insert([{
+                    image_url: mediaRef('memories', path),
                     caption: caption || '',
                     user_id: String(currentUser.id),
                     user_name: String(currentUser.name),
                     created_at: new Date().toISOString()
                 }])
+                if (saveError) { await supabase.storage.from('memories').remove([path]); throw saveError }
                 window.showToast('عکس آپلود شد 📸', 'success')
             } catch (err) {
                 window.showToast('خطا در آپلود عکس', 'error')
@@ -59,7 +59,9 @@ export function initMemories(user) {
     window.deleteMemory = async (id) => {
         const ok = await window.showConfirm('حذف بشه؟', 'حذف')
         if (!ok) return
-        await supabase.from('memories').delete().eq('id', id)
+        const { data, error } = await supabase.from('memories').delete().eq('id', id).select('image_url').maybeSingle()
+        if (error || !data) { window.showToast('حذف عکس انجام نشد.', 'error'); return }
+        if (data.image_url.startsWith('memories/')) await supabase.storage.from('memories').remove([data.image_url.slice('memories/'.length)])
         loadMemories()
     }
     
@@ -77,8 +79,8 @@ export function initMemories(user) {
             </div>
             <img src="${url}" style="max-width:95%;max-height:80%;object-fit:contain;">
             <div style="margin-top:15px;color:#fff;text-align:center;font-family:inherit;">
-                ${caption ? `<p style="font-size:16px;margin:0;">📝 ${caption}</p>` : ''}
-                <p style="font-size:13px;opacity:0.7;margin:5px 0 0;">👤 ${name || 'ناشناس'} · ${date}</p>
+                ${caption ? `<p style="font-size:16px;margin:0;">📝 ${escapeHtml(caption)}</p>` : ''}
+                <p style="font-size:13px;opacity:0.7;margin:5px 0 0;">👤 ${escapeHtml(name || 'ناشناس')} · ${date}</p>
             </div>
         `
         
@@ -101,7 +103,9 @@ export function initMemories(user) {
     }
     
     async function loadMemories() {
-        const { data } = await supabase.from('memories').select('*').order('created_at', { ascending: false }).limit(50)
+        const { data: rows, error } = await supabase.from('memories').select('*').order('created_at', { ascending: false }).limit(50)
+        if (error) { memoriesGrid.textContent = 'دریافت خاطره‌ها ممکن نیست.'; return }
+        const data = (await Promise.all((rows || []).map(async mem => ({ ...mem, url: await mediaUrl(mem.image_url, 'memories') })))).filter(mem => mem.url)
         
         memoriesGrid.innerHTML = ''
         
@@ -121,16 +125,16 @@ export function initMemories(user) {
             card.className = 'today-memory-card'
             card.innerHTML = `
                 <div class="today-memory-badge">⏳ خاطره‌ی امروز — ${new Date().toLocaleDateString('fa-IR', { month: 'long', day: 'numeric' })}</div>
-                <img src="${mem.image_url}" alt="خاطره امروز">
+                <img src="${escapeHtml(mem.url)}" alt="خاطره امروز">
                 <div class="today-memory-overlay">
                     <div class="today-memory-info">
-                        <span class="today-memory-user">${mem.user_name} · ${date}</span>
-                        ${mem.caption ? `<p class="today-memory-caption">${mem.caption}</p>` : ''}
+                        <span class="today-memory-user">${escapeHtml(mem.user_name)} · ${date}</span>
+                        ${mem.caption ? `<p class="today-memory-caption">${escapeHtml(mem.caption)}</p>` : ''}
                     </div>
-                    <button class="memory-view-btn" onclick="event.stopPropagation();window.viewMemory('${mem.image_url}', '${mem.user_name}', '${(mem.caption||'').replace(/'/g,"\\'")}', '${date}')">🔍</button>
+                    <button type="button" class="memory-view-btn">🔍</button>
                 </div>`
             card.addEventListener('click', () => {
-                window.viewMemory(mem.image_url, mem.user_name, mem.caption || '', date)
+                window.viewMemory(mem.url, mem.user_name, mem.caption || '', date)
             })
             memoriesGrid.appendChild(card)
         }
@@ -142,41 +146,19 @@ export function initMemories(user) {
             const card = document.createElement('div')
             card.className = 'memory-card'
             card.innerHTML = `
-                <img src="${mem.image_url}" alt="خاطره">
+                <img src="${escapeHtml(mem.url)}" alt="خاطره">
                 <div class="memory-card-overlay">
                     <div class="memory-card-top">${isOwner ? '<button class="memory-delete-btn" onclick="event.stopPropagation();window.deleteMemory('+mem.id+')">🗑️</button>' : ''}</div>
                     <div class="memory-card-bottom">
-                        <span class="memory-card-user">${mem.user_name}</span>
-                        <button class="memory-view-btn" onclick="event.stopPropagation();window.viewMemory('${mem.image_url}', '${mem.user_name}', '${(mem.caption||'').replace(/'/g,"\\'")}', '${date}')">🔍</button>
+                        <span class="memory-card-user">${escapeHtml(mem.user_name)}</span>
+                        <button type="button" class="memory-view-btn">🔍</button>
                         <span class="memory-card-date">${date}</span>
                     </div>
                 </div>
             `
+            card.querySelector('.memory-view-btn').onclick = () => window.viewMemory(mem.url, mem.user_name, mem.caption || '', date)
             memoriesGrid.appendChild(card)
-
-            // انتقال عکس‌های قدیمی (Base64 داخل دیتابیس) به Storage
-            if (String(mem.image_url).startsWith('data:')) {
-                migrateMemoryToStorage(mem.id, mem.image_url, card.querySelector('img'))
-            }
         })
-    }
-
-    // ============ انتقال خاطرات قدیمی از دیتابیس به Storage ============
-    async function migrateMemoryToStorage(id, dataUrl, imgEl) {
-        if (migratingIds.has(id)) return
-        migratingIds.add(id)
-        try {
-            const blob = await (await fetch(dataUrl)).blob()
-            if (!blob || blob.size === 0) return
-            const mime = blob.type || 'image/jpeg'
-            const ext = (mime.split('/')[1] || 'jpg').replace('jpeg', 'jpg')
-            const path = `mem_${id}_${Date.now()}.${ext}`
-            const { error } = await supabase.storage.from('memories').upload(path, blob)
-            if (error) return
-            const { data: urlData } = supabase.storage.from('memories').getPublicUrl(path)
-            await supabase.from('memories').update({ image_url: urlData.publicUrl }).eq('id', id)
-            if (imgEl) imgEl.src = urlData.publicUrl
-        } catch (e) { }
     }
 
     function isSameMonthDay(dateStr, now) {

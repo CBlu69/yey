@@ -27,13 +27,17 @@
                 <img src="assets/logo.png" alt="logo"
                     style="width:100%;height:100%;object-fit:cover;border-radius:18px;">
             </div>
-            <p class="subtitle">اسمت رو وارد کن</p>
-            <div class="input-wrapper">
-                <input type="text" id="nickname-input" placeholder="اسمت رو بنویس..." autocomplete="off" maxlength="20"
-                    autofocus>
-            </div>
-            <button id="type-login-btn" class="login-btn">ورود</button>
-            <div id="login-message" class="login-message"></div>
+            <p class="subtitle">با ایمیل و رمز حسابت وارد شو</p>
+            <form id="auth-form">
+                <div class="input-wrapper">
+                    <input type="email" id="email-input" aria-label="ایمیل" placeholder="ایمیل" autocomplete="username" dir="ltr" required>
+                </div>
+                <div class="input-wrapper">
+                    <input type="password" id="password-input" aria-label="رمز عبور" placeholder="رمز عبور" autocomplete="current-password" dir="ltr" required>
+                </div>
+                <button id="type-login-btn" class="login-btn" type="submit">ورود</button>
+            </form>
+            <div id="login-message" class="login-message" role="status" aria-live="polite"></div>
             <p class="auth-footer">🔒 فقط دوستان مجاز</p>
         </div>
     </div>
