@@ -61,6 +61,50 @@ export function initChat(user) {
     let loadingDefaultGroup = false
     const readMarkedIds = new Set()
 
+    const shell=document.querySelector('.chat-container'), older=document.getElementById('older-messages')
+    const back=document.getElementById('conversations-back')
+    const threads=new Map()
+    let loadGeneration=0, previewGeneration=0, previewTimer
+    let history=null
+    const visibleThread=()=>shell.dataset.view==='thread' && document.getElementById('tab-chat').classList.contains('active')
+    const nearBottom=()=>messagesWrapper.scrollHeight-messagesWrapper.scrollTop-messagesWrapper.clientHeight<140
+    const has=(m)=>document.getElementById(`msg-${m.id}`)
+    function rememberDraft() {
+        if(!visibleThread() && shell.dataset.view!=='thread')return
+        threads.set(getChatKey(),{value:messageInput.value,retry})
+    }
+    function showConversationList(){
+        rememberDraft()
+        shell.dataset.view='list';back.hidden=true;chatHeader.textContent='گفت‌وگوها'
+        document.getElementById('search-btn').hidden=true
+        ++loadGeneration; history=null
+        schedulePreviews()
+    }
+    function showThread(){
+        history=null
+        shell.dataset.view='thread';back.hidden=false
+        document.getElementById('search-btn').hidden=false
+        const draft=threads.get(getChatKey())
+        messageInput.value=draft?.value || ''; retry=draft?.retry || null
+        if(editingMessageId){editingMessageId=null;messageInput.placeholder='پیامت رو بنویس...';chatForm.querySelector('button[type=submit]').innerHTML='<img src="assets/icons/send.png" alt="ارسال" width="20" height="20">'}
+        window.cancelReply?.()
+    }
+    function schedulePreviews(){clearTimeout(previewTimer);previewTimer=setTimeout(refreshPreviews,180)}
+    async function refreshPreviews(){
+        const generation=++previewGeneration
+        const {data,error}=await supabase.rpc('yey_conversations')
+        if(error || generation!==previewGeneration)return
+        const rows=new Map((data||[]).map(row=>[row.chat_key,row]))
+        const list=document.getElementById('chat-tabs');if(!list)return
+        const buttons=[...list.querySelectorAll('button[data-conversation]')]
+        for(const button of buttons){
+            const item=rows.get(button.dataset.conversation)
+            button.querySelector('small').textContent=item?.preview || 'هنوز پیامی نیست'
+        }
+        buttons.sort((a,b)=>(Date.parse(rows.get(b.dataset.conversation)?.last_at)||0)-(Date.parse(rows.get(a.dataset.conversation)?.last_at)||0))
+        for(const button of buttons){const row=button.closest('.chat-tab-wrapper') || button; list.insertBefore(row,list.querySelector('.admin-tab'))}
+    }
+    older.onclick=()=>loadOlder(true)
     // ==================== آنلاین/آفلاین ====================
     function updateOnlineBadges() {
         // نقطه سبز روی تب‌های چت خصوصی
@@ -92,7 +136,11 @@ export function initChat(user) {
     window.addEventListener('presence-update', () => updateOnlineBadges())
 
     loadUnreadCounts()
-    loadGroupChat()
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadUnreadCounts();schedulePreviews()}})
+    window.addEventListener('online',loadUnreadCounts)
+    window.showConversationList = showConversationList
+    document.getElementById('conversations-back').onclick = showConversationList
+    showConversationList()
     setupGroupSelector()
     setupVoiceRecorder()
     setupAttachButton()
@@ -106,6 +154,9 @@ export function initChat(user) {
         messagesWrapper.addEventListener('scroll', () => {
             const isNearBottom = messagesWrapper.scrollHeight - messagesWrapper.scrollTop - messagesWrapper.clientHeight < 100
             scrollBtn.classList.toggle('show', !isNearBottom)
+            if(messagesWrapper.scrollTop < 36 && history?.allowScroll) loadOlder(true)
+            if(isNearBottom && visibleThread() && !document.hidden && unreadCounts[getChatKey()])clearUnreadFromDB(getChatKey())
+            if(messagesWrapper.scrollTop > 70) { if(history) history.allowScroll=true }
         })
     }
 
@@ -119,21 +170,22 @@ export function initChat(user) {
                 (currentChatType === 'private' && msg.chat_type === 'private' &&
                     ((msg.user_id === String(cu.id) && msg.receiver_id === currentReceiverId) ||
                         (msg.receiver_id === String(cu.id) && msg.user_id === currentReceiverId)))
-            if (shouldShow && !document.getElementById(`msg-${msg.id}`)) {
-                displayMessage(msg)
-                scrollToBottom()
-            } else if (msg.user_id !== String(cu.id)) {
-                let key = msg.chat_type === 'group' ? `group-${msg.group_id}` : `private-${msg.user_id}`
-                unreadCounts[key] = (unreadCounts[key] || 0) + 1
-                saveUnreadToDB(cu.id, key, unreadCounts[key])
-                updateUnreadBadges()
+            schedulePreviews()
+            if (shouldShow && visibleThread()) {
+                if (history?.busy) history.pending.set(String(msg.id),{...msg,kind:'text'})
+                if (!has(msg)) { const follow=nearBottom();messagesContainer.querySelector('.chat-empty')?.remove();displayMessage(msg);if(follow)scrollToBottom() }
+                if(msg.user_id!==cu.id && !document.hidden && nearBottom())clearUnreadFromDB(getChatKey())
+            } else if (msg.user_id !== cu.id) {
+                loadUnreadCounts()
             }
         })
         .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, (payload) => {
             document.getElementById(`msg-${payload.old.id}`)?.remove()
             document.getElementById(`pinned-${payload.old.id}`)?.remove()
+            schedulePreviews()
         })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, (payload) => {
+            schedulePreviews()
             const el = document.getElementById(`msg-${payload.new.id}`)
             if (el) {
                 const contentEl = el.querySelector('.msg-content')
@@ -175,12 +227,12 @@ export function initChat(user) {
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'voice_messages' }, async (payload) => {
             await checkVoiceSchema()
             const v = payload.new
-            if (voiceChatMatches(v)) {
-                if (!document.getElementById(`msg-${v.id}`)) {
-                    displayVoiceMessage(v)
-                    scrollToBottom()
-                }
-            }
+            schedulePreviews()
+            if (visibleThread() && voiceChatMatches(v)) {
+                if(history?.busy)history.pending.set(String(v.id),{...v,kind:'voice'})
+                if (!has(v)) {const follow=nearBottom();messagesContainer.querySelector('.chat-empty')?.remove();displayVoiceMessage(v);if(follow)scrollToBottom()}
+                if(v.user_id!==getCurrentUser()?.id && !document.hidden && nearBottom())clearUnreadFromDB(getChatKey())
+            } else if(v.user_id!==getCurrentUser()?.id)loadUnreadCounts()
         })
         .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'voice_messages' }, (payload) => {
             document.getElementById(`msg-${payload.old.id}`)?.remove()
@@ -209,7 +261,12 @@ export function initChat(user) {
         .subscribe()
 
     // ==================== ارسال پیام ====================
-    let sending = false
+    let sending = false, retry=null, retryWhenOnline=false
+    window.addEventListener('online',()=>{
+        if(retryWhenOnline && retry && visibleThread() && getChatKey()===retry.chatKey && messageInput.value.trim()===retry.content){
+            retryWhenOnline=false;chatForm.requestSubmit()
+        }
+    })
     chatForm.addEventListener('submit', async (e) => {
         e.preventDefault()
         const draft = messageInput.value
@@ -252,22 +309,38 @@ export function initChat(user) {
                 }
                 if (currentChatType === 'group') msg.group_id = currentGroupId
                 else msg.receiver_id = currentReceiverId
-                const { data, error } = await supabase.from('messages').insert([msg]).select()
-                if (error) throw error
+                const existing = retry?.chatKey===chatKey && retry.content===content && JSON.stringify(retry.msg.reply_to)===JSON.stringify(msg.reply_to)
+                const stored = threads.get(chatKey)?.retry
+                const queued = existing ? retry : stored?.content===content && JSON.stringify(stored.msg.reply_to)===JSON.stringify(msg.reply_to) ? stored :
+                    {chatKey,content,msg:{...msg,client_message_id:crypto.randomUUID()}}
+                retry=queued; threads.set(chatKey,{value:draft,retry:queued})
+                const out=await supabase.from('messages').upsert(queued.msg,{onConflict:'user_id,client_message_id',ignoreDuplicates:true}).select()
+                if (out.error) throw out.error
+                let data=out.data
+                if(!data?.length){
+                    const existing=await supabase.from('messages').select('*').eq('user_id',cu.id).eq('client_message_id',queued.msg.client_message_id).single()
+                    if(existing.error)throw existing.error
+                    data=[existing.data]
+                }
+                const oldDraft=threads.get(chatKey)
+                if(oldDraft?.retry===queued)threads.set(chatKey,{value:oldDraft.value===draft?'':oldDraft.value,retry:null})
+                if(retry===queued)retry=null
+                schedulePreviews()
                 // پاسخ HTTP هم پیام ثبت‌شده را نشان می‌دهد، حتی اگر Realtime قطع باشد.
-                if (getChatKey() === chatKey) {
+                if (visibleThread() && getChatKey() === chatKey) {
                     for (const saved of data || []) {
-                        if (!document.getElementById(`msg-${saved.id}`)) displayMessage(saved)
+                        if (!document.getElementById(`msg-${saved.id}`)) { messagesContainer.querySelector('.chat-empty')?.remove();displayMessage(saved) }
                     }
                     scrollToBottom()
                     if (replyingTo === reply) window.cancelReply()
                 }
             }
-            if (getChatKey() === chatKey && messageInput.value === draft) messageInput.value = ''
+            if (visibleThread() && getChatKey() === chatKey && messageInput.value === draft) messageInput.value = ''
         } catch (error) {
             console.error('Message send failed:', error)
             const code = error?.code && /^[a-zA-Z0-9_]{1,20}$/.test(error.code) ? ` (${error.code})` : ''
-            window.showToast('پیام ارسال نشد؛ اتصال به سرور یا مجوز ارسال رو بررسی کن.' + code, 'error', 5000)
+            retryWhenOnline=Boolean(!editingId && retry && !navigator.onLine)
+            window.showToast(retryWhenOnline?'اینترنت قطعه؛ اگر همین گفت‌وگو باز بمونه بعد از وصل‌شدن دوباره تلاش می‌کنیم.':'پیام ارسال نشد؛ متن مونده و می‌تونی دوباره ارسال کنی.' + code,'error',5000)
         } finally {
             sending = false
             if (sendBtn) sendBtn.disabled = false
@@ -745,7 +818,7 @@ export function initChat(user) {
         }
 
         let replyHTML = '', attachHTML = '', locationHTML = ''
-        if (msg.reply_to && msg.reply_to.id) replyHTML = `<div class="reply-reference" onclick="document.getElementById('msg-${msg.reply_to.id}')?.scrollIntoView({behavior:'smooth',block:'center'})"><div class="reply-ref-user">↩ ${safeText(currentUserName(msg.reply_to.user_name))}</div><div class="reply-ref-text">${safeText((msg.reply_to.content || '').substring(0, 40))}</div></div>`
+        if (msg.reply_to && /^[a-zA-Z0-9_-]{1,128}$/.test(String(msg.reply_to.id))) replyHTML = `<div class="reply-reference" onclick="document.getElementById('msg-${msg.reply_to.id}')?.scrollIntoView({behavior:'smooth',block:'center'})"><div class="reply-ref-user">↩ ${safeText(currentUserName(msg.reply_to.user_name))}</div><div class="reply-ref-text">${safeText(String(msg.reply_to.content || '').substring(0, 40))}</div></div>`
         if (msg.attachment_url) attachHTML = '<div class="msg-attachment"></div>'
         if (msg.location_lat != null && msg.location_lng != null) locationHTML = `<div class="msg-location" onclick="window.openChatLocation(${msg.location_lat},${msg.location_lng})"><span class="msg-location-icon">📍</span><div class="msg-location-body"><div class="msg-location-title">موقعیت مکانی</div><div class="msg-location-coords">${Number(msg.location_lat).toFixed(5)}, ${Number(msg.location_lng).toFixed(5)}</div></div><span class="msg-location-open">🗺️</span></div>`
 
@@ -790,9 +863,14 @@ export function initChat(user) {
 
     // ==================== نوتیفیکیشن ====================
     async function loadUnreadCounts() { const cu = getCurrentUser(); if (!cu) return; const { data } = await supabase.from('unread_messages').select('*').eq('user_id', String(cu.id)); if (data) data.forEach(row => { unreadCounts[row.chat_key] = row.count }); updateUnreadBadges() }
-    async function saveUnreadToDB(userId, chatKey, count) { await supabase.from('unread_messages').upsert({ user_id: String(userId), chat_key: chatKey, count, updated_at: new Date().toISOString() }, { onConflict: 'user_id, chat_key' }) }
     async function clearUnreadFromDB(chatKey) { const cu = getCurrentUser(); if (!cu) return; unreadCounts[chatKey] = 0; updateUnreadBadges(); await supabase.from('unread_messages').upsert({ user_id: String(cu.id), chat_key: chatKey, count: 0, updated_at: new Date().toISOString() }, { onConflict: 'user_id, chat_key' }) }
-    function updateUnreadBadges() { document.querySelectorAll('.unread-badge, .unread-count').forEach(el => el.remove()); document.querySelectorAll('.chat-tab').forEach(tab => { let key; const gid = tab.dataset.group, uid = tab.dataset.user; if (gid) key = `group-${gid}`; else if (uid) key = `private-${uid}`; else return; const count = unreadCounts[key] || 0; if (count > 0) { const badge = document.createElement('span'); badge.className = count === 1 ? 'unread-badge' : 'unread-count'; if (count > 1) badge.textContent = count > 99 ? '99+' : count; tab.style.position = 'relative'; tab.appendChild(badge) } }) }
+    function updateUnreadBadges(){
+        document.querySelectorAll('.chat-tab[data-conversation]').forEach(tab=>{
+            tab.querySelector('.conversation-badge')?.remove()
+            const count=unreadCounts[tab.dataset.conversation]||0
+            if(count){const badge=document.createElement('span');badge.className='conversation-badge';badge.textContent=count>99?'۹۹+':new Intl.NumberFormat('fa-IR').format(count);badge.setAttribute('aria-label',`${badge.textContent} خوانده‌نشده`);tab.append(badge)}
+        })
+    }
 
     // ==================== گروه و چت ====================
     async function loadGroupChat(groupId = null) {
@@ -837,26 +915,104 @@ export function initChat(user) {
         }
     }
 
-    window.switchToPrivateChat = async (receiverId, receiverName) => { currentChatType = 'private'; currentReceiverId = receiverId; currentGroupId = null; const info = USERS_DATABASE[receiverName] || { avatar: '👤' }; const isOn = isOnline(receiverId); if (chatHeader) chatHeader.innerHTML = `${getAvatarHTML(info.avatar, 24)} ${receiverName} <span class="online-status ${isOn ? 'online' : 'offline'}">${isOn ? '🟢' : '⚫'}</span>`; clearUnreadFromDB(`private-${receiverId}`); loadMessages() }
-
-    window.switchToGroup = (groupId, groupName) => { currentChatType = 'group'; currentGroupId = groupId; currentReceiverId = null; if (chatHeader) chatHeader.innerHTML = `💬 ${safeText(groupName)}`; document.querySelectorAll('.chat-tab').forEach(b => b.classList.remove('active')); document.querySelector(`.chat-tab[data-group="${groupId}"]`)?.classList.add('active'); clearUnreadFromDB(`group-${groupId}`); loadMessages(); loadPinnedMessage() }
-
-    window.deleteGroup = async (groupId, groupName) => { if (!isAdmin()) { window.showToast('فقط ادمین می‌تونه گروه رو حذف کنه', 'error'); return }; const confirmed = await window.showConfirm(`گروه "${groupName}" حذف بشه؟`, 'حذف گروه'); if (!confirmed) return; await supabase.from('chat_groups').delete().eq('id', groupId); window.showToast('گروه حذف شد ✅', 'success'); document.querySelector('.chat-selector')?.remove(); await setupGroupSelector(); loadGroupChat() }
-
-    async function loadMessages() {
-        document.querySelectorAll('.poll-container').forEach(el => el.remove()); messagesContainer.innerHTML = `<div class="skeleton-chat"><div class="skeleton-bubble received"></div><div class="skeleton-bubble sent"></div><div class="skeleton-bubble received"></div><div class="skeleton-bubble sent"></div><div class="skeleton-bubble received"></div></div>`
-        let query = supabase.from('messages').select('*').order('created_at', { ascending: false }).limit(100); if (currentChatType === 'group') query = query.eq('chat_type', 'group').eq('group_id', currentGroupId); else { const cu = getCurrentUser(); query = query.eq('chat_type', 'private').or(`and(user_id.eq.${String(cu.id)},receiver_id.eq.${currentReceiverId}),and(user_id.eq.${currentReceiverId},receiver_id.eq.${String(cu.id)})`) }; const { data, error } = await query
-        if (error) { messagesContainer.textContent = 'دریافت پیام‌ها از سرور ممکن نیست.'; return }
-        let voices = []; if (await checkVoiceSchema()) { let vq = supabase.from('voice_messages').select('*'); if (currentChatType === 'group') vq = vq.eq('chat_type', 'group').eq('group_id', currentGroupId); else { const cu = getCurrentUser(); vq = vq.eq('chat_type', 'private').or(`and(user_id.eq.${String(cu.id)},receiver_id.eq.${currentReceiverId}),and(user_id.eq.${currentReceiverId},receiver_id.eq.${String(cu.id)})`) }; const { data: vd } = await vq; voices = vd || [] } else if (currentChatType === 'group') { const { data: vd } = await supabase.from('voice_messages').select('*').order('created_at', { ascending: true }); voices = vd || [] }
-        const all = [...(data || []).map(m => ({ ...m, kind: 'text' })), ...voices.map(v => ({ ...v, kind: 'voice' }))].sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
-        messagesContainer.innerHTML = ''; if (all.length > 0) all.forEach((msg, i) => msg.kind === 'voice' ? displayVoiceMessage(msg, i) : displayMessage(msg, i)); else messagesContainer.innerHTML = '<div style="text-align:center;color:#9d9dab;padding:40px;"><img src="assets/icons/empty-chat.png" style="width:40px;height:40px;object-fit:contain;display:block;margin:0 auto 12px;"><p>پیامی نیست</p></div>'
-        scrollToBottom(); if (currentChatType === 'group') loadPolls(); updateTypingIndicator()
+    window.switchToPrivateChat=(id,name)=>{
+        rememberDraft();currentChatType='private';currentReceiverId=id;currentGroupId=null;showThread()
+        const info=USERS_DATABASE[name];chatHeader.innerHTML=`${getAvatarHTML(info?.avatar,24)} ${safeText(name)} <span class="online-status"></span>`
+        updateOnlineBadges();clearUnreadFromDB(`private-${id}`);loadMessages()
     }
-
-    async function setupGroupSelector() {
-        const cc = document.querySelector('.chat-container'); if (!cc || document.querySelector('.chat-selector')) return; const { data: groups, error } = await supabase.from('chat_groups').select('*').order('created_at', { ascending: true }); if (error || document.querySelector('.chat-selector')) return; const cun = getCurrentUser()?.name, admin = isAdmin(); const sel = document.createElement('div'); sel.className = 'chat-selector'
-        sel.innerHTML = `<div class="chat-tabs" id="chat-tabs">${(groups || []).map(g => `<div class="chat-tab-wrapper"><button class="chat-tab ${g.id === currentGroupId ? 'active' : ''}" data-group="${g.id}" data-open-group="${g.id}"><img src="assets/icons/group.png" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;margin-left:4px;"> ${safeText(g.name)}</button>${admin ? `<button class="delete-group-btn" data-remove-group="${g.id}" title="حذف">×</button>` : ''}</div>`).join('')}${ALLOWED_USERS.filter(n => n !== cun).map(name => { const info = USERS_DATABASE[name]; if (!info) return ''; return `<button class="chat-tab" data-user="${info.id}" onclick="window.switchToPrivateChat('${info.id}', '${name}'); document.querySelectorAll('.chat-tab').forEach(b=>b.classList.remove('active')); this.classList.add('active');">${getAvatarHTML(info.avatar, 20)} ${name}</button>` }).join('')}${admin ? `<button class="chat-tab admin-tab" onclick="window.showCreateGroupModal()" title="ساخت گروه جدید">➕</button>` : ''}<button class="chat-tab" onclick="window.showMembers()" title="اعضا و حضور"><img src="assets/icons/group.png" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;"></button></div>`
-        for (const g of groups || []) { sel.querySelector(`[data-open-group="${g.id}"]`)?.addEventListener('click', () => window.switchToGroup(g.id, g.name)); sel.querySelector(`[data-remove-group="${g.id}"]`)?.addEventListener('click', () => window.deleteGroup(g.id, g.name)) }; const he = document.querySelector('.chat-header'); if (he) he.after(sel); updateUnreadBadges()
+    window.switchToGroup=(id,name)=>{
+        rememberDraft();currentChatType='group';currentGroupId=id;currentReceiverId=null;showThread()
+        chatHeader.textContent=`💬 ${name}`;clearUnreadFromDB(`group-${id}`);loadMessages();loadPinnedMessage()
+    }
+    window.deleteGroup=async(id,name)=>{
+        if(!isAdmin() || !await window.showConfirm(`گروه «${name}» حذف بشه؟`,'حذف گروه'))return
+        const {error}=await supabase.from('chat_groups').delete().eq('id',id)
+        if(error){window.showToast('حذف گروه انجام نشد.','error');return}
+        showConversationList();await window.refreshGroups()
+    }
+    function loadMessages(){
+        const key=getChatKey()
+        older.onclick=()=>loadOlder(true)
+        history={key,generation:++loadGeneration,allowScroll:false,busy:false,pending:new Map(),streams:{messages:{},voice_messages:{}}}
+        messagesContainer.textContent='در حال دریافت پیام‌ها…';older.hidden=true
+        loadOlder(false)
+    }
+    async function readStream(table,state,stream){
+        if(stream.done || (stream.buffer?.length||0)>=31)return
+        const privateId=state.key.startsWith('private-')?state.key.slice(8):null
+        const me=getCurrentUser().id
+        let query=supabase.from(table).select('*').order('created_at',{ascending:false}).order('id',{ascending:false}).limit(31)
+        if(privateId)query=query.eq('chat_type','private').or(`and(user_id.eq.${me},receiver_id.eq.${privateId}),and(user_id.eq.${privateId},receiver_id.eq.${me})`)
+        else query=query.eq('chat_type','group').eq('group_id',state.key.slice(6))
+        if(stream.cursor){const {created_at,id}=stream.cursor;query=query.or(`created_at.lt.${created_at},and(created_at.eq.${created_at},id.lt.${id})`)}
+        const {data,error}=await query;if(error)throw error
+        const batch=data||[]
+        stream.buffer=[...(stream.buffer||[]),...batch.map(m=>({...m,kind:table==='messages'?'text':'voice'}))]
+        if(batch.length)stream.cursor=batch.at(-1)
+        if(batch.length<31)stream.done=true
+    }
+    async function loadOlder(prepend){
+        const state=history
+        if(!state || state.busy || !visibleThread() || (prepend && older.hidden))return
+        state.busy=true;older.disabled=true
+        try {
+            await Promise.all(Object.entries(state.streams).map(([table,stream])=>readStream(table,state,stream)))
+            if(state.generation!==loadGeneration || !visibleThread())return
+            const a=state.streams.messages.buffer||[],b=state.streams.voice_messages.buffer||[],batch=[]
+            while(batch.length<30 && (a.length || b.length)){
+                if(!b.length || (a.length && Date.parse(a[0].created_at)>=Date.parse(b[0].created_at)))batch.push(a.shift())
+                else batch.push(b.shift())
+            }
+            const oldHeight=messagesWrapper.scrollHeight,oldTop=messagesWrapper.scrollTop,first=messagesContainer.firstChild
+            if(!prepend)messagesContainer.replaceChildren()
+            const items=[...batch.reverse()]
+            if(!prepend) {
+                const ids=new Set(items.map(m=>String(m.id)))
+                for(const [id,m] of state.pending)if(!ids.has(id))items.push(m)
+                items.sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at))
+            }
+            for(const msg of items){
+                if(has(msg))continue
+                if(msg.kind==='voice')displayVoiceMessage(msg);else displayMessage(msg)
+                if(prepend && first)messagesContainer.insertBefore(messagesContainer.lastElementChild,first)
+            }
+            if(!prepend && !items.length){const empty=document.createElement('p');empty.className='chat-empty';empty.textContent='هنوز پیامی نیست.';messagesContainer.append(empty)}
+            older.hidden=!Object.values(state.streams).some(s=>!s.done||s.buffer?.length)
+            if(prepend){messagesWrapper.scrollTop=oldTop+messagesWrapper.scrollHeight-oldHeight;state.allowScroll=false}
+            else {scrollToBottom();if(state.key.startsWith('group-'))loadPolls();updateTypingIndicator()}
+        }catch(e){
+            if(state.generation!==loadGeneration)return
+            if(!prepend){messagesContainer.textContent='دریافت پیام‌ها انجام نشد.';older.hidden=false;older.onclick=()=>{older.onclick=()=>loadOlder(true);loadMessages()}}
+            else window.showToast('دریافت پیام‌های قدیمی‌تر انجام نشد.','error')
+        }finally{state.busy=false;state.pending.clear();older.disabled=false}
+    }
+    async function setupGroupSelector(){
+        const cc=document.querySelector('.chat-container');if(!cc || cc.querySelector('.chat-selector'))return
+        const {data:groups,error}=await supabase.from('chat_groups').select('*').order('created_at',{ascending:true})
+        if(cc.querySelector('.chat-selector'))return
+        const selector=document.createElement('div');selector.className='chat-selector'
+        const list=document.createElement('div');list.id='chat-tabs';list.className='chat-tabs';selector.append(list)
+        function row({key,title,avatar,open,remove,meta}){
+            const button=document.createElement('button');button.type='button';button.className='chat-tab';button.dataset.conversation=key
+            const [attr,value]=meta;button.dataset[attr]=value
+            const image=document.createElement('span');image.className='conversation-avatar';image.innerHTML=getAvatarHTML(avatar,40)
+            const copy=document.createElement('span'),label=document.createElement('strong'),preview=document.createElement('small')
+            copy.className='conversation-copy';label.textContent=title;preview.textContent='هنوز پیامی نیست';copy.append(label,preview)
+            button.append(image,copy);button.onclick=open
+            if(remove){
+                const wrap=document.createElement('div'),action=document.createElement('button');wrap.className='chat-tab-wrapper'
+                action.type='button';action.className='delete-group-btn';action.setAttribute('aria-label',`حذف ${title}`);action.textContent='×';action.onclick=remove
+                wrap.append(button,action);list.append(wrap)
+            }else list.append(button)
+        }
+        for(const g of groups||[])row({key:`group-${g.id}`,title:g.name,avatar:'👥',meta:['group',g.id],open:()=>window.switchToGroup(g.id,g.name),remove:isAdmin()?()=>window.deleteGroup(g.id,g.name):null})
+        const me=getCurrentUser()
+        for(const p of Object.values(USERS_DATABASE))if(p.id!==me.id)row({key:`private-${p.id}`,title:p.name,avatar:p.avatar,meta:['user',p.id],open:()=>window.switchToPrivateChat(p.id,p.name)})
+        if(isAdmin()){
+            const button=document.createElement('button');button.type='button';button.className='chat-tab admin-tab';button.textContent='＋ گروه جدید';button.onclick=()=>window.showCreateGroupModal();list.append(button)
+        }
+        if(error){const button=document.createElement('button');button.type='button';button.textContent='دریافت دوبارهٔ گروه‌ها';button.onclick=()=>window.refreshGroups();selector.prepend(button)}
+        document.querySelector('.chat-header').after(selector);updateUnreadBadges();updateOnlineBadges();schedulePreviews()
     }
 
     window.showCreateGroupModal = () => {

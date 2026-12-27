@@ -4342,3 +4342,41 @@ html[data-theme="dark"] {
         font-size: 12px;
     }
 }
+
+/* Yey mobile-first conversations and account settings */
+[hidden] {display:none!important}
+#auth-screen .subtitle,#auth-screen .auth-footer {color:#bfc0d3}
+#auth-form input {font-size:16px}
+#auth-form input::placeholder {color:#a7aac3}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible {outline:2px solid #c4b5fd;outline-offset:3px}
+#main-screen .bottom-nav .nav-item {min-height:44px}
+.more-menu {position:fixed;z-index:101;inset:auto 12px calc(74px + env(safe-area-inset-bottom)) 12px;max-width:360px;margin-inline:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px;background:#1a192a;color:#fff;border:1px solid #51466d;border-radius:16px;box-shadow:0 12px 30px #0007}
+.more-menu .nav-item {min-height:54px}
+.chat-container[data-view=list] .chat-input-fixed,.chat-container[data-view=list] .chat-messages-wrapper {display:none}
+.chat-container[data-view=thread] .chat-selector {display:none}
+.chat-container[data-view=list] .chat-selector {flex:1;min-height:0;overflow:auto;padding:12px;background:transparent}
+.chat-container .chat-tabs {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.chat-container .chat-tab-wrapper {display:flex;align-items:center;width:100%;min-width:0}
+.chat-container .chat-tab {border-radius:14px;min-height:60px;width:100%;max-width:none;display:flex;align-items:center;gap:12px;text-align:right;padding:10px 12px;overflow:hidden;background:var(--card-bg,#19182a);border:1px solid #454059}
+.chat-container .chat-tab .conversation-avatar {flex:0 0 42px;text-align:center}
+.chat-container .chat-tab .conversation-avatar img {object-fit:cover;border-radius:50%;width:40px;height:40px}
+.conversation-copy {min-width:0;flex:1;display:grid;gap:4px}
+.conversation-copy strong,.conversation-copy small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.conversation-copy small {font-size:13px;color:var(--text-secondary,#b4b4c9)}
+.conversation-badge {background:#7454c2;border-radius:999px;color:#fff;padding:3px 7px;font-size:12px}
+.chat-tab-wrapper .delete-group-btn {position:static;opacity:1;min-width:44px;height:44px}
+#conversations-back,.header-actions button {min-width:44px;min-height:44px}
+.chat-header {gap:4px}
+.chat-header h2 {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#older-messages,.yey-dialog button {min-height:44px;padding:7px 12px;color:#fff;background:#4f397c;border:1px solid #806ab0;border-radius:9px;cursor:pointer}
+#older-messages {display:block;margin:10px auto}
+.yey-dialog {width:min(calc(100vw - 24px),440px);max-height:calc(100dvh - 24px);overflow:auto;background:#1a192a;color:#f6f3ff;border:1px solid #51466d;border-radius:18px;padding:18px;margin:auto}
+.yey-dialog::backdrop {background:#090816b3}
+.yey-dialog form,.yey-dialog label {display:grid;gap:6px}
+.yey-dialog form {gap:12px;margin:12px 0}
+.yey-dialog input,.yey-dialog select {min-height:44px;width:100%;max-width:100%;font-size:16px;padding:7px;background:#292540;color:#fff;border:1px solid #706486;border-radius:9px}
+.yey-dialog small {display:block;margin-top:8px;color:#bfc0d3}
+.settings-title,.dialog-actions {display:flex;align-items:center;justify-content:space-between;gap:8px}
+@media (prefers-reduced-motion:reduce) {*,*::before,*::after {animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.chat-empty {text-align:center;color:#c3bfd8;padding:32px 12px}
+#chat-messages-wrapper {overflow-anchor:none}

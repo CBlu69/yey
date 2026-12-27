@@ -1,120 +1,43 @@
-// js/notifications.js — نوتیفیکیشن (منشن، تسویه، پیام جدید، رویداد)
 import { supabase } from './supabase.js'
 import { getCurrentUser } from './auth.js'
 
-let channel = null
-let beenInteractive = false
-
-export function initNotifications() {
-    requestPermission()
-    watchNotifications()
+let channel=null
+export function initNotifications(){
+    const user=getCurrentUser();if(!user || channel)return
+    channel=supabase.channel('my-notifications').on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications'},({new:n})=>{
+        if(n.user_id!==user.id || document.hidden)return
+        window.showToast?.(n.body || 'اعلان جدید در Yey',n.notif_type==='mention'?'warning':'info')
+    }).subscribe()
 }
-
-async function requestPermission() {
-    if (!('Notification' in window)) return
-    if (Notification.permission === 'granted' || Notification.permission === 'denied') return
-    try {
-        const result = await Notification.requestPermission()
-        beenInteractive = true
-        if (result === 'granted') {
-            window.showToast?.('🔔 نوتیفیکیشن فعال شد', 'success')
-        }
-    } catch (e) { }
+export function notifyLocal(title,body){if(!document.hidden)window.showToast?.(body || title,'info')}
+export function notificationGranted(){return 'Notification' in window && Notification.permission==='granted'}
+async function invoke(body){
+    const {data,error}=await supabase.functions.invoke('yey-web-push',{body})
+    if(error)throw new Error('ارتباط با سرویس اعلان برقرار نشد.')
+    return data
 }
-
-export function notificationGranted() {
-    return 'Notification' in window && Notification.permission === 'granted'
+async function pushRegistration(){
+    if(!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window))return null
+    const reg=await navigator.serviceWorker.getRegistration()
+    return reg?.active && reg.pushManager?reg:null
 }
-
-// ============ تماشای جدول نوتیفیکیشن‌ها (تولیدشده توسط سرور) ============
-function watchNotifications() {
-    const cu = getCurrentUser()
-    if (!cu || channel) return
-
-    channel = supabase.channel('my-notifications')
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, (payload) => {
-            const n = payload.new
-            if (!n || String(n.user_id) !== String(cu.id)) return
-
-            // جلوگیری از تکرار (کلید یکتا)
-            const recent = JSON.parse(localStorage.getItem('yey-notif-recent') || '[]')
-            const key = n.notif_key || ('n-' + n.id)
-            if (recent.includes(key)) return
-            recent.unshift(key)
-            localStorage.setItem('yey-notif-recent', JSON.stringify(recent.slice(0, 20)))
-
-            handleNotification(n)
-        })
-        .subscribe()
-
-    // نوتیفیکیشن‌های خوانده‌نشده هنگام شروع
-    markAllRead()
+export async function pushState(){
+    try{return Boolean(await (await pushRegistration())?.pushManager.getSubscription())}catch{return false}
 }
-
-async function markAllRead() {
-    const cu = getCurrentUser()
-    if (!cu) return
-    try {
-        await supabase.from('notifications').update({ is_read: true }).eq('user_id', String(cu.id))
-    } catch (e) { }
+export async function disablePush(){
+    const sub=await (await pushRegistration())?.pushManager.getSubscription()
+    if(!sub)return
+    try {await invoke({action:'remove',endpoint:sub.endpoint})}finally{await sub.unsubscribe()}
 }
-
-function handleNotification(n) {
-    const type = n.notif_type || 'message'
-    const title = n.title || 'اعلان جدید'
-    const body = n.body || ''
-    const icon = n.icon || '💬'
-
-    const important = type === 'mention' || type === 'settlement' || type === 'event'
-    const pageHidden = document.visibilityState === 'hidden'
-
-    // همیشه یک توست آرام در اپ
-    window.showToast?.(`${icon} ${body}`, type === 'mention' ? 'warning' : 'info')
-
-    // نوتیفیکیشن سیستمی: page مخفی یا پیام‌های مهم
-    if (pageHidden || important || !document.hasFocus()) {
-        if (notificationGranted()) {
-            try {
-                const notif = new Notification(title, {
-                    body,
-                    icon: icon,
-                    tag: keyForTag(n),
-                    silent: !important
-                })
-                notif.onclick = () => {
-                    window.focus()
-                    try {
-                        const tab = (n.link || '').replace('/#', '')
-                        const btn = document.querySelector(`.nav-item[data-tab="${tab}"]`)
-                        if (btn) btn.click()
-                    } catch (e) { }
-                    notif.close()
-                }
-            } catch (e) { }
-        }
-    }
-}
-
-function keyForTag(n) {
-    return (n.notif_key || n.id).replace(/\s+/g, '-')
-}
-
-// ============ نوتیفیکیشن دستی (مثلاً از تقویم / اعلان محلی) ============
-export function notifyLocal(title, body, type = 'info', icon = '💬') {
-    handleNotification({ title, body, notif_type: type, icon, notif_key: 'local-' + Date.now() })
-}
-
-// ============ متدوب پشتیبانی از push در سرویس‌ورکر (آماده برای آینده) ============
-export function subscribeToPush() {
-    if (!notificationGranted()) return
-    if (!('serviceWorker' in navigator)) return
-    // برای push واقعیِ پس‌زمینه به یک سرور + VAPID key نیاز داری.
-    // این تابع فقط آماده‌سازی اشتراک‌گذاری pushManager هست.
-    navigator.serviceWorker.ready.then((reg) => {
-        reg.pushManager.getSubscription().then((sub) => {
-            if (sub) return
-            // summer: applicationServerKey از پرامتر سربرگ شما
-            console.log('👷 PushManager آماده است (بدون VAPID key فعلاً).')
-        }).catch(() => { })
-    })
+export async function changePush(){
+    const reg=await pushRegistration()
+    if(!reg)throw new Error('اعلان پس‌زمینه در این محیط در دسترس نیست. نسخهٔ وب رو با مرورگر سازگار باز کن.')
+    const existing=await reg.pushManager.getSubscription()
+    if(existing){await disablePush();return false}
+    if(await Notification.requestPermission()!=='granted')throw new Error('مجوز اعلان داده نشد.')
+    const {publicKey}=await invoke({action:'key'})
+    const bytes=Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/').padEnd(4*Math.ceil(publicKey.length/4),'=')),c=>c.charCodeAt(0))
+    let sub
+    try {sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});const json=sub.toJSON();await invoke({action:'add',endpoint:json.endpoint,keys:json.keys});return true}
+    catch(e){await sub?.unsubscribe().catch(()=>{});throw new Error('ثبت اعلان انجام نشد. تنظیمات اعلان مرورگر رو بررسی کن.')}
 }

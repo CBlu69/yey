@@ -1,6 +1,6 @@
 // sw.js — کش هوشمند: هر تغییر در فایل‌ها → نسخه جدید
 // ⚠️ بعد از هر تغییر، CACHE_NAME را عوض کن تا همه نسخه جدید بگیرند
-const CACHE_NAME = 'yey-v13'
+const CACHE_NAME = 'yey-v14'
 
 const coreFiles = [
     './',
@@ -8,6 +8,7 @@ const coreFiles = [
     './css/style.css',
     './js/app.js',
     './js/auth.js',
+    './js/settings.js',
     './js/chat.js',
     './js/map.js',
     './js/games.js',
@@ -65,5 +66,21 @@ self.addEventListener('fetch', event => {
             if (cached) return cached
             throw error
         }
+    })())
+})
+
+self.addEventListener('push', event => {
+    event.waitUntil(self.registration.showNotification('Yey', {
+        body: 'اعلان تازه‌ای در Yey داری.', tag: 'yey-message',
+        icon: new URL('assets/icons/icon-192.png',self.registration.scope).href
+    }))
+})
+self.addEventListener('notificationclick', event => {
+    event.notification.close()
+    event.waitUntil((async () => {
+        const tabs=await self.clients.matchAll({type:'window',includeUncontrolled:true})
+        const tab=tabs.find(client=>client.url.startsWith(self.registration.scope))
+        if(tab)return tab.focus()
+        return self.clients.openWindow(self.registration.scope)
     })())
 })

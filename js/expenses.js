@@ -39,6 +39,7 @@ window.initExpensesTab = function (user) {
 
         if (!desc || !amount || !paidBy) return window.showToast('همه فیلدها رو پر کن', 'warning')
         if (!participants.includes(paidBy)) participants.push(paidBy)
+        if (paidBy !== cu?.name && !participants.includes(cu?.name)) return window.showToast('فقط برای هزینه‌ای که پرداخت‌کننده یا شرکت‌کننده‌اش هستی می‌تونی ثبت انجام بدی.', 'warning')
         if (participants.length < 2) return window.showToast('حداقل ۲ نفر رو انتخاب کن', 'warning')
 
         const payer = USERS_DATABASE[paidBy] || { avatar: '👤', color: '#6c5ce7' }
@@ -254,13 +255,9 @@ window.initExpensesTab = function (user) {
             expense_id: id, from_user: cu.name, from_user_avatar: cu.avatar || '👤',
             to_user: to, amount, created_at: new Date().toISOString()
         }
-        // ستون‌های جدید (برای نوتیفیکیشن تسویه) — اگر نبود با خطا دوباره بدون اون‌ها
         const toInfo = USERS_DATABASE[to]
         const withIds = { ...payload, from_user_id: String(cu.id), to_user_id: toInfo ? String(toInfo.id) : null }
-        let { error } = await supabase.from('settlements').insert([withIds])
-        if (error && String(error.message || '').includes('from_user_id')) {
-            ;({ error } = await supabase.from('settlements').insert([payload]))
-        }
+        const { error } = await supabase.from('settlements').insert([withIds])
         if (error) return window.showToast('خطا در تسویه', 'error')
         window.showToast('✅ تسویه شد', 'success')
         loadAllData()

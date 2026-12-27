@@ -1,3 +1,4 @@
+import { initSettings } from './settings.js'
 // js/app.js
 import { initAuth, getCurrentUser, logout } from './auth.js'
 import { initChat } from './chat.js'
@@ -287,10 +288,9 @@ window.showToast = function (message, type = 'info', duration = 3000) {
 
     const toast = document.createElement('div')
     toast.className = `toast ${type}`
-    toast.innerHTML = `
-        <span class="toast-icon">${icons[type]}</span>
-        <span>${message}</span>
-    `
+    const icon=document.createElement('span'), label=document.createElement('span')
+    icon.className='toast-icon';icon.textContent=icons[type];label.textContent=message
+    toast.append(icon,label)
 
     container.appendChild(toast)
 
@@ -302,12 +302,22 @@ window.showToast = function (message, type = 'info', duration = 3000) {
 
 // ==================== مدیریت تب‌ها ====================
 function handleTabs() {
-    const navItems = document.querySelectorAll('.nav-item')
+    const menu = document.getElementById('yey-more-menu')
+    const more = document.getElementById('more-btn')
+    document.querySelectorAll('.extra-nav').forEach(item=>menu.append(item))
+    const closeMore=()=>{menu.hidden=true;more.setAttribute('aria-expanded','false')}
+    more.onclick=()=>{menu.hidden=!menu.hidden;more.setAttribute('aria-expanded',String(!menu.hidden))}
+    document.addEventListener('click',e=>{if(!menu.contains(e.target) && !more.contains(e.target))closeMore()})
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMore()})
+    const navItems = document.querySelectorAll('.nav-item[data-tab]')
     const tabPanes = document.querySelectorAll('.tab-pane')
 
     navItems.forEach(item => {
         item.addEventListener('click', () => {
             const tabName = item.dataset.tab
+            closeMore()
+            more.classList.toggle('active',item.classList.contains('extra-nav'))
+            if(tabName==='chat') window.showConversationList?.()
 
             navItems.forEach(nav => nav.classList.remove('active'))
             item.classList.add('active')
@@ -343,6 +353,7 @@ function initAllModules(user) {
 
     try {
         initChat(user)
+        initSettings()
         initMap(user)
         initGames(user)
         initMemories(user)

@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Yey</title>
 
     <link rel="icon" type="image/png" href="assets/logomain.png">
@@ -27,10 +27,10 @@
                 <img src="assets/logo.png" alt="logo"
                     style="width:100%;height:100%;object-fit:cover;border-radius:18px;">
             </div>
-            <p class="subtitle">با ایمیل و رمز حسابت وارد شو</p>
+            <p class="subtitle">با شناسهٔ Yey و رمز حسابت وارد شو</p>
             <form id="auth-form">
                 <div class="input-wrapper">
-                    <input type="email" id="email-input" aria-label="ایمیل" placeholder="ایمیل" autocomplete="username" dir="ltr" required>
+                    <input type="email" id="email-input" aria-label="شناسهٔ Yey" placeholder="name@yey.local" autocomplete="username" dir="ltr" required>
                 </div>
                 <div class="input-wrapper">
                     <input type="password" id="password-input" aria-label="رمز عبور" placeholder="رمز عبور" autocomplete="current-password" dir="ltr" required>
@@ -44,14 +44,14 @@
 
     <!-- صفحه اصلی -->
     <div id="main-screen" class="screen">
-        <nav class="bottom-nav">
+        <nav class="bottom-nav" aria-label="بخش‌های Yey">
             <button class="nav-item active" data-tab="chat">
                 <span class="icon"><img src="assets/icons/chat.png" alt="چت"></span><span>چت</span>
             </button>
-            <button class="nav-item" data-tab="map">
+            <button class="nav-item extra-nav" data-tab="map">
                 <span class="icon"><img src="assets/icons/map.png" alt="نقشه"></span><span>نقشه</span>
             </button>
-            <button class="nav-item" data-tab="games">
+            <button class="nav-item extra-nav" data-tab="games">
                 <span class="icon"><img src="assets/icons/game.png" alt="بازی"></span><span>بازی</span>
             </button>
             <button class="nav-item" data-tab="expenses">
@@ -60,11 +60,13 @@
             <button class="nav-item" data-tab="memories">
                 <span class="icon"><img src="assets/icons/gallery.png" alt="خاطرات"></span><span>خاطرات</span>
             </button>
-            <button class="nav-item" data-tab="calendar">
+            <button class="nav-item extra-nav" data-tab="calendar">
                 <span class="icon"><img src="assets/icons/calendar-nav.png" alt="تقویم"></span>
                 <span>تقویم</span>
             </button>
+            <button type="button" class="nav-item" id="more-btn" aria-expanded="false" aria-controls="yey-more-menu"><span class="icon" aria-hidden="true">⋯</span><span>بیشتر</span></button>
         </nav>
+        <div id="yey-more-menu" class="more-menu" hidden></div>
 
         <div class="tab-content">
 
@@ -72,7 +74,8 @@
             <div id="tab-chat" class="tab-pane active">
                 <div class="chat-container">
                     <div class="chat-header">
-                        <h2><img src="assets/icons/chat.png" class="header-icon"> گفتگوی گروهی</h2>
+                        <button id="conversations-back" class="logout-btn" type="button" aria-label="فهرست گفتگوها" hidden>←</button>
+                        <h2>گفت‌وگوها</h2>
                         <div class="header-actions">
                             <button id="search-btn" class="logout-btn" title="جستجو در پیام‌ها"
                                 onclick="window.openChatSearch()">
@@ -85,13 +88,15 @@
                                 <img src="assets/icons/install.png" style="width:16px;height:16px;object-fit:contain;">
 
                             </button>
-                            <button id="logout-btn" class="logout-btn">
+                            <button id="account-btn" class="logout-btn" type="button" title="تنظیمات حساب" aria-label="تنظیمات حساب">⚙</button>
+                            <button id="logout-btn" class="logout-btn" aria-label="خروج">
                                 <img src="assets/icons/logout.png" style="width:16px;height:16px;object-fit:contain;">
 
                             </button>
                         </div>
                     </div>
                     <div class="chat-messages-wrapper" id="chat-messages-wrapper">
+                        <button id="older-messages" type="button" hidden>پیام‌های قدیمی‌تر</button>
                         <div id="chat-messages" class="messages"></div>
                         <button class="scroll-to-bottom" id="scroll-to-bottom"
                             onclick="document.getElementById('chat-messages-wrapper').scrollTo({top:document.getElementById('chat-messages-wrapper').scrollHeight,behavior:'smooth'})">⬇</button>
@@ -232,7 +237,27 @@
     </div>
 
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <dialog id="account-settings" class="yey-dialog">
+        <div class="settings-title"><h2>تنظیمات حساب</h2><button type="button" data-close aria-label="بستن">×</button></div>
+        <p>اگر هنوز از رمز اولیه استفاده می‌کنی، رمزت رو عوض کن.</p>
+        <form id="change-password">
+            <label>رمز فعلی <input name="current" type="password" autocomplete="current-password" required></label>
+            <label>رمز جدید (حداقل ۱۲ کاراکتر) <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="64" required></label>
+            <label>تکرار رمز جدید <input name="confirm" type="password" autocomplete="new-password" minlength="12" maxlength="64" required></label>
+            <button type="submit">تغییر رمز من</button>
+        </form>
+        <form id="reset-password" hidden>
+            <h3>بازنشانی رمز عضو</h3>
+            <label>عضو <select name="target" required><option value="">انتخاب عضو</option></select></label>
+            <label>رمز فعلی ادمین <input name="current" type="password" autocomplete="current-password" required></label>
+            <label>رمز جدید عضو <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="64" required></label>
+            <button type="submit">بازنشانی</button>
+        </form>
+        <button id="toggle-push" type="button">اعلان پس‌زمینه</button>
+        <small>اعلان فقط خبر می‌ده پیامی داری؛ متن پیام روی صفحهٔ قفل نمایش داده نمی‌شه.</small>
+        <p role="status" aria-live="polite"></p>
+    </dialog>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.108.0" integrity="sha384-p3ppjAbdEPObbT9B8J3Jc/6aBp2Gl54cFACgyZjDVLaR3+KwIc+eeU9V6vqHa/Ml" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script type="module" src="js/app.js"></script>
 

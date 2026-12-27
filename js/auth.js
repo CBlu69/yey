@@ -81,6 +81,7 @@ export function getCurrentUser() { return currentUser }
 export function isAdmin() { return currentUser?.role === 'admin' }
 
 export async function logout() {
+    try { await (await import('./notifications.js')).disablePush() } catch {}
     const { error } = await supabase.auth.signOut({ scope: 'local' })
     if (error) { window.showToast('خروج کامل نشد. دوباره تلاش کن.', 'error'); return }
     currentUser = null
