@@ -42,7 +42,7 @@ export function initSettings() {
         Object.values(USERS_DATABASE).filter(p=>p.id!==user.id).forEach(p=>reset.elements.target.add(new Option(p.name,p.id)))
         reset.onsubmit=async event=>{
             event.preventDefault();const button=reset.querySelector('button');const name=reset.elements.target.selectedOptions[0]?.textContent
-            if(!window.confirm(`رمز حساب «${name}» عوض بشه؟`))return
+            if(!await window.showConfirm(`رمز حساب «${name}» عوض بشه؟`))return
             button.disabled=true;show('در حال بررسی…')
             try {
                 const {error}=await supabase.functions.invoke('yey-reset-password',{body:{target:reset.elements.target.value,password:reset.elements.password.value, current:reset.elements.current.value}})

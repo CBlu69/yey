@@ -3,15 +3,16 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Yey</title>
 
     <link rel="icon" type="image/png" href="assets/logomain.png">
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/vision.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#0a0a0f">
+    <meta name="theme-color" content="#0b0b14">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -45,33 +46,54 @@
     <!-- صفحه اصلی -->
     <div id="main-screen" class="screen">
         <nav class="bottom-nav" aria-label="بخش‌های Yey">
-            <button class="nav-item active" data-tab="chat">
-                <span class="icon"><img src="assets/icons/chat.png" alt="چت"></span><span>چت</span>
+<div class="drawer-head"><img src="assets/logo.png" alt=""><strong>Yey</strong><small>جمع خودمونی</small></div>
+
+            <button type="button" class="nav-item active" data-tab="lobby"><span class="icon"><img src="assets/icons3d/lobby.svg" alt=""></span><span>لابی</span></button>
+<button class="nav-item" data-tab="chat">
+                <span class="icon"><img src="assets/icons3d/chat.svg" alt="چت"></span><span>چت</span>
             </button>
-            <button class="nav-item extra-nav" data-tab="map">
-                <span class="icon"><img src="assets/icons/map.png" alt="نقشه"></span><span>نقشه</span>
+            <button class="nav-item" data-tab="map">
+                <span class="icon"><img src="assets/icons3d/map.svg" alt="نقشه"></span><span>نقشه</span>
             </button>
-            <button class="nav-item extra-nav" data-tab="games">
-                <span class="icon"><img src="assets/icons/game.png" alt="بازی"></span><span>بازی</span>
+            <button class="nav-item" data-tab="games">
+                <span class="icon"><img src="assets/icons3d/game.svg" alt="بازی"></span><span>بازی</span>
             </button>
             <button class="nav-item" data-tab="expenses">
-                <span class="icon"><img src="assets/icons/money.png" alt="حساب"></span><span>حساب کتاب</span>
+                <span class="icon"><img src="assets/icons3d/money.svg" alt="حساب"></span><span>حساب کتاب</span>
             </button>
             <button class="nav-item" data-tab="memories">
-                <span class="icon"><img src="assets/icons/gallery.png" alt="خاطرات"></span><span>خاطرات</span>
+                <span class="icon"><img src="assets/icons3d/gallery.svg" alt="خاطرات"></span><span>خاطرات</span>
             </button>
-            <button class="nav-item extra-nav" data-tab="calendar">
-                <span class="icon"><img src="assets/icons/calendar-nav.png" alt="تقویم"></span>
+            <button class="nav-item" data-tab="calendar">
+                <span class="icon"><img src="assets/icons3d/calendar-nav.svg" alt="تقویم"></span>
                 <span>تقویم</span>
             </button>
             <button type="button" class="nav-item" id="more-btn" aria-expanded="false" aria-controls="yey-more-menu"><span class="icon" aria-hidden="true">⋯</span><span>بیشتر</span></button>
-        </nav>
+        <div class="drawer-tools">
+<button id="theme-btn" class="logout-btn" title="تم رنگی">
+                                <img src="assets/icons3d/theme.svg" style="width:16px;height:16px;object-fit:contain;">
+                            <span>تم رنگی</span></button>
+<button id="install-btn" class="install-pwa-btn" style="display:none;"
+                                onclick="installPWA()">
+                                <img src="assets/icons3d/install.svg" style="width:16px;height:16px;object-fit:contain;">
+
+                            <span>نصب اپ</span></button>
+<button id="account-btn" class="logout-btn" type="button" title="تنظیمات حساب" aria-label="تنظیمات حساب"><img src="assets/icons3d/settings.svg" alt=""><span>تنظیمات</span></button>
+<button id="logout-btn" class="logout-btn" aria-label="خروج">
+                                <img src="assets/icons3d/logout.svg" style="width:16px;height:16px;object-fit:contain;">
+
+                            <span>خروج</span></button>
+</div>
+</nav>
+<button type="button" id="menu-btn" aria-label="منو" aria-expanded="false">☰</button>
+<div id="drawer-scrim"></div>
         <div id="yey-more-menu" class="more-menu" hidden></div>
 
         <div class="tab-content">
 
             <!-- چت -->
-            <div id="tab-chat" class="tab-pane active">
+            <div class="tab-pane active" id="tab-lobby"><h2 class="tab-title">لابی</h2><p id="lobby-count"></p><div class="lobby-bar"><button type="button" class="on" data-gender="all">همه</button><button type="button" data-gender="m">پسرها</button><button type="button" data-gender="f">دخترها</button></div><div id="lobby-room"></div><button type="button" id="lobby-group">چت گروهی</button></div>
+<div id="tab-chat" class="tab-pane">
                 <div class="chat-container">
                     <div class="chat-header">
                         <button id="conversations-back" class="logout-btn" type="button" aria-label="فهرست گفتگوها" hidden>←</button>
@@ -79,20 +101,11 @@
                         <div class="header-actions">
                             <button id="search-btn" class="logout-btn" title="جستجو در پیام‌ها"
                                 onclick="window.openChatSearch()">
-                                <img src="assets/icons/search.png" style="width:16px;height:16px;object-fit:contain;">
+                                <img src="assets/icons3d/search.svg" style="width:16px;height:16px;object-fit:contain;">
                             </button>
-                            <button id="theme-btn" class="logout-btn" title="تم رنگی">
-                                <img src="assets/icons/theme.png" style="width:16px;height:16px;object-fit:contain;">
-                            </button> <button id="install-btn" class="install-pwa-btn" style="display:none;"
-                                onclick="installPWA()">
-                                <img src="assets/icons/install.png" style="width:16px;height:16px;object-fit:contain;">
-
-                            </button>
-                            <button id="account-btn" class="logout-btn" type="button" title="تنظیمات حساب" aria-label="تنظیمات حساب">⚙</button>
-                            <button id="logout-btn" class="logout-btn" aria-label="خروج">
-                                <img src="assets/icons/logout.png" style="width:16px;height:16px;object-fit:contain;">
-
-                            </button>
+                             
+                            
+                            
                         </div>
                     </div>
                     <div class="chat-messages-wrapper" id="chat-messages-wrapper">
@@ -109,17 +122,17 @@
                         <div id="reply-preview-container"></div>
                         <form id="chat-form" class="chat-input">
                             <button type="button" id="attach-btn" class="attach-btn" title="افزودن">
-                                <img src="assets/icons/attach.png" alt="افزودن"
+                                <img src="assets/icons3d/attach.svg" alt="افزودن"
                                     style="width:20px;height:20px;object-fit:contain;">
                             </button>
                             <input type="text" id="message-input" placeholder="پیامت رو بنویس..." autocomplete="off">
                             <button type="button" id="voice-record-btn" class="voice-record-btn"
                                 title="نگه دار برای ضبط ویس">
-                                <img src="assets/icons/mic.png" alt="ویس"
+                                <img src="assets/icons3d/mic.svg" alt="ویس"
                                     style="width:20px;height:20px;object-fit:contain;">
                             </button>
                             <button type="submit">
-                                <img src="assets/icons/send.png" alt="ارسال"
+                                <img src="assets/icons3d/send.svg" alt="ارسال"
                                     style="width:20px;height:20px;object-fit:contain;">
                             </button>
                         </form>
@@ -139,7 +152,7 @@
 
             <!-- نقشه -->
             <div id="tab-map" class="tab-pane">
-                <h2 class="tab-title"><img src="assets/icons/map.png" class="header-icon"> نقشه دوستان</h2>
+                <h2 class="tab-title"><img src="assets/icons3d/map.svg" class="header-icon"> نقشه دوستان</h2>
                 <div id="map-container"></div>
                 <div class="map-controls">
                     <button id="share-location-btn" class="map-btn primary-btn">📍 اشتراک موقعیت</button>
@@ -149,7 +162,7 @@
 
             <!-- بازی -->
             <div id="tab-games" class="tab-pane">
-                <h2 class="tab-title"><img src="assets/icons/game.png" class="header-icon"> بازی‌های گروهی</h2>
+                <h2 class="tab-title"><img src="assets/icons3d/game.svg" class="header-icon"> بازی‌های گروهی</h2>
                 <div class="games-grid">
                     <div class="game-card" data-game="bottle">
                         <span class="game-icon">🍾</span>
@@ -172,7 +185,7 @@
             <!-- حساب کتاب -->
             <div id="tab-expenses" class="tab-pane">
                 <div class="expenses-container">
-                    <h2 class="tab-title"><img src="assets/icons/money.png" class="header-icon"> حساب کتاب گروهی</h2>
+                    <h2 class="tab-title"><img src="assets/icons3d/money.svg" class="header-icon"> حساب کتاب گروهی</h2>
                     <form id="expense-form" class="expense-form-glass">
                         <div class="form-group full-width">
                             <label class="form-label">📝 بابت چی؟</label>
@@ -202,7 +215,7 @@
             <div id="tab-memories" class="tab-pane">
                 <div class="memories-container">
                     <div class="memories-header">
-                        <h2 class="tab-title"><img src="assets/icons/gallery.png" class="header-icon"> گالری خاطرات</h2>
+                        <h2 class="tab-title"><img src="assets/icons3d/gallery.svg" class="header-icon"> گالری خاطرات</h2>
                         <button id="upload-memory-btn" class="upload-btn">📸 آپلود عکس</button>
                         <input type="file" id="memory-upload" accept="image/*" multiple hidden>
                     </div>
@@ -214,7 +227,7 @@
             <div id="tab-calendar" class="tab-pane">
                 <div class="calendar-container">
                     <h2 class="tab-title">
-                        <img src="assets/icons/calendar-nav.png" class="header-icon"> تقویم گروهی
+                        <img src="assets/icons3d/calendar-nav.svg" class="header-icon"> تقویم گروهی
                     </h2>
                     <div class="calendar-card">
                         <div class="cal-toolbar">
@@ -226,7 +239,7 @@
                     </div>
                     <div class="calendar-list-header">
                         <h3>
-                            <img src="assets/icons/events-list.png" class="header-icon"> رویدادهای روز
+                            <img src="assets/icons3d/events-list.svg" class="header-icon"> رویدادهای روز
                         </h3>
                         <button id="add-calendar-event-btn" class="upload-btn">➕ رویداد جدید</button>
                     </div>
@@ -303,11 +316,34 @@
                 try { await deferredPrompt.prompt(); const r = await deferredPrompt.userChoice; if (r.outcome === 'accepted' && b) b.style.display = 'none'; deferredPrompt = null; return }
                 catch (e) { }
             }
-            if (/iPhone|iPad|iPod/.test(navigator.userAgent)) alert('📲 دکمه Share (مربع با فلش) پایین صفحه رو بزن\nسپس Add to Home Screen')
-            else if (/Android/.test(navigator.userAgent)) alert('📲 سه نقطه بالا سمت راست رو بزن\nسپس Install app')
-            else alert('📲 روی آیکون Install در نوار آدرس کلیک کن')
+            if (/iPhone|iPad|iPod/.test(navigator.userAgent)) window.showAlert('📲 دکمه Share (مربع با فلش) پایین صفحه رو بزن\nسپس Add to Home Screen')
+            else if (/Android/.test(navigator.userAgent)) window.showAlert('📲 سه نقطه بالا سمت راست رو بزن\nسپس Install app')
+            else window.showAlert('📲 روی آیکون Install در نوار آدرس کلیک کن')
         }
     </script>
+<script>
+    {
+        const main = document.getElementById('main-screen'), btn = document.getElementById('menu-btn'), nav = main.querySelector('.bottom-nav')
+        const set = open => {
+            if (open) ['lobby', 'chat', 'map', 'games', 'expenses', 'memories', 'calendar'].forEach(t => {
+                const b = nav.querySelector(`[data-tab="${t}"]`) || document.querySelector(`#yey-more-menu [data-tab="${t}"]`)
+                if (b) nav.insertBefore(b, document.getElementById('more-btn'))
+            })
+            main.classList.toggle('drawer-open', open)
+            btn.setAttribute('aria-expanded', open)
+        }
+        btn.onclick = () => set(true)
+        document.getElementById('drawer-scrim').onclick = () => set(false)
+        nav.addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.id !== 'more-btn') set(false) })
+        addEventListener('keydown', e => { if (e.key === 'Escape') set(false) })
+    }
+    </script>
+<script type="module" src="js/ui.js"></script>
+    <script type="module" src="js/fx.js"></script>
+<script type="module" src="js/wow.js"></script>
+<script type="module" src="js/lobby.js"></script>
+<script type="module" src="js/party.js"></script>
+<script type="module" src="js/lobby3d.js"></script>
 </body>
 
 </html>

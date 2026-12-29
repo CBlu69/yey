@@ -51,12 +51,16 @@ function showPlayerSelector(title, callback, minPlayers = 2) {
     document.body.appendChild(overlay)
 
     const checkboxes = overlay.querySelectorAll('.player-checkbox')
+    const allBtn = overlay.querySelector('#select-all-btn')
+    const syncAll = () => allBtn.textContent = [...checkboxes].every(c => c.checked) ? '❌ هیچکدوم' : '✅ انتخاب همه'
+    checkboxes.forEach(c => c.addEventListener('change', syncAll))
+    syncAll()
     const confirmBtn = overlay.querySelector('#confirm-players-btn')
 
     overlay.querySelector('#select-all-btn').addEventListener('click', () => {
         const allChecked = [...checkboxes].every(c => c.checked)
         checkboxes.forEach(c => c.checked = !allChecked)
-        overlay.querySelector('#select-all-btn').textContent = allChecked ? '✅ انتخاب همه' : '❌ هیچکدوم'
+        syncAll()
     })
 
     confirmBtn.addEventListener('click', () => {
@@ -125,6 +129,8 @@ function openBottleGame(players) {
     const resultText = overlay.querySelector('.result-text')
     const spinBtn = overlay.querySelector('#spin-btn')
     let isSpinning = false
+    let angle = 0
+    overlay.querySelector('#players-circle').append(overlay.querySelector('.bottle-container'))
 
     overlay.querySelector('#bottle-close').addEventListener('click', () => overlay.remove())
     overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove() })
@@ -134,10 +140,11 @@ function openBottleGame(players) {
         isSpinning = true
         const randomIndex = Math.floor(Math.random() * players.length)
         const selected = players[randomIndex]
-        const totalRotation = (5 * 360) + (randomIndex / players.length) * 360 + Math.floor(Math.random() * 30)
+        const target = (randomIndex / players.length) * 360 + (Math.random() - .5) * (180 / players.length)
+        angle += 5 * 360 + ((target - angle) % 360 + 360) % 360
 
         bottle.style.transition = 'transform 3s cubic-bezier(0.17, 0.67, 0.12, 0.99)'
-        bottle.style.transform = `rotate(${totalRotation}deg)`
+        bottle.style.transform = `rotate(${angle}deg)`
         spinBtn.disabled = true; spinBtn.textContent = '⏳ در حال چرخش...'; spinBtn.style.opacity = '0.7'
         resultDiv.classList.remove('show')
 
@@ -174,6 +181,12 @@ const dares = [
     'بدون لبخند ۳۰ ثانیه به همه زل بزن 😶', 'شکم‌ت رو نشون بده (اگه راضی نیستی جریمه: ۱۰ شنا) 💪',
     'رقص محلی دربیار 💃', 'یه بیت فری‌استایل بگو 🎵'
 ]
+
+const decks = new Map()
+function draw(list) {
+    if (!decks.get(list)?.length) decks.set(list, [...list].sort(() => Math.random() - .5))
+    return decks.get(list).pop()
+}
 
 function openTruthDareGame(players) {
     const overlay = document.createElement('div')
@@ -219,18 +232,19 @@ function openTruthDareGame(players) {
             btn.style.opacity = '1'
             btn.style.boxShadow = '0 0 12px rgba(212,160,23,0.5)'
             choiceDiv.style.display = 'block'
+            resultDiv.style.display = 'none'
         })
     })
 
     overlay.querySelector('#td-truth').addEventListener('click', () => {
-        const q = truths[Math.floor(Math.random() * truths.length)]
+        const q = draw(truths)
         resultDiv.innerHTML = `💬 <span style="color:#d4a017;">${selectedPlayer}</span>، حقیقت:<br><br>"${q}"`
         resultDiv.style.display = 'block'
         choiceDiv.style.display = 'none'
     })
 
     overlay.querySelector('#td-dare').addEventListener('click', () => {
-        const d = dares[Math.floor(Math.random() * dares.length)]
+        const d = draw(dares)
         resultDiv.innerHTML = `⚡ <span style="color:#ff4757;">${selectedPlayer}</span>، جرأت:<br><br>"${d}"`
         resultDiv.style.display = 'block'
         choiceDiv.style.display = 'none'
@@ -278,7 +292,7 @@ function openSpyGame(players) {
                 <div style="font-size:28px;font-weight:800;color:#d4a017;">${pair.category}</div>
                 <div style="font-size:14px;color:var(--text-secondary);margin-top:16px;">کلمه:</div>
                 <div style="font-size:36px;font-weight:900;letter-spacing:4px;" id="spy-word">${pair.word}</div>
-                <div style="margin-top:16px;padding:8px 16px;background:#ff475720;border-radius:8px;color:#ff4757;font-size:13px;font-weight:600;" id="spy-warning" style="display:none;">⚠️ تو اسپای هستی! کلمه رو نمی‌دونی!</div>
+                <div style="margin-top:16px;padding:8px 16px;background:#ff475720;border-radius:8px;color:#ff4757;font-size:13px;font-weight:600;" id="spy-warning">⚠️ تو اسپای هستی! کلمه رو نمی‌دونی!</div>
             </div>
 
             <div id="spy-current-player" style="display:none;padding:16px;background:var(--bg-tertiary);border-radius:16px;margin:16px 0;text-align:center;">
@@ -303,75 +317,47 @@ function openSpyGame(players) {
     const revealBtn = overlay.querySelector('#spy-reveal-btn')
     const word = overlay.querySelector('#spy-word')
 
-    function showForPlayer(index) {
-        wordArea.style.display = 'block'
-        currentPlayerDiv.style.display = 'block'
-        revealBtn.style.display = 'block'
-        
-        const p = players[index]
-        playerName.innerHTML = `<span style="width:28px;height:28px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;font-size:16px;vertical-align:middle;margin-left:8px;">${getAvatarHTML(p.avatar)}</span> ${p.name}`
+    let seeing = false, finished = false
 
-        if (index === spyIndex) {
-            word.textContent = '???'
-            spyWarning.style.display = 'block'
-            nextBtn.textContent = '🙈 فهمیدم، مخفی کن'
-            nextBtn.className = 'modal-btn danger'
-        } else {
-            word.textContent = pair.word
-            spyWarning.style.display = 'none'
-            nextBtn.textContent = '👌 فهمیدم، مخفی کن'
-            nextBtn.className = 'modal-btn danger'
-        }
+    function showForPlayer() {
+        const p = players[currentPlayerIndex], isSpy = currentPlayerIndex === spyIndex
+        seeing = true
+        wordArea.style.display = currentPlayerDiv.style.display = 'block'
+        playerName.innerHTML = `<span style="width:28px;height:28px;border-radius:50%;overflow:hidden;display:inline-flex;vertical-align:middle;margin-left:8px;">${getAvatarHTML(p.avatar)}</span> ${p.name}`
+        // اسپای دسته‌بندی را می‌بیند ولی کلمه را نه
+        word.textContent = isSpy ? '???' : pair.word
+        spyWarning.style.display = isSpy ? 'block' : 'none'
+        nextBtn.textContent = '🙈 فهمیدم، مخفی کن'
+        nextBtn.className = 'modal-btn danger'
     }
 
     function hideWord() {
-        wordArea.style.display = 'none'
-        currentPlayerDiv.style.display = 'none'
-        revealBtn.style.display = 'none'
-        
-        if (currentPlayerIndex < players.length - 1) {
-            nextBtn.textContent = `👀 نوبت ${players[currentPlayerIndex + 1].name}`
-            nextBtn.className = 'modal-btn primary'
+        seeing = false
+        wordArea.style.display = currentPlayerDiv.style.display = 'none'
+        nextBtn.className = 'modal-btn primary'
+        currentPlayerIndex++
+        if (currentPlayerIndex < players.length) {
+            nextBtn.textContent = `👀 نوبت ${players[currentPlayerIndex].name}`
             message.textContent = 'دستگاه رو بده دست نفر بعدی. کسی دیگه نگاه نکنه! 🤫'
         } else {
-            nextBtn.textContent = '🎤 حالا بحث کنین!'
-            nextBtn.className = 'modal-btn primary'
-            message.textContent = `🎤 همه دیدن! حالا بحث کنین. اسپای رو پیدا کنین!`
+            finished = true
+            message.textContent = `🎤 همه دیدن! حالا بحث کنین و اسپای رو پیدا کنین. دسته: «${pair.category}»`
+            nextBtn.textContent = '🔄 بازی جدید'
+            revealBtn.style.display = 'block'
         }
     }
 
     nextBtn.addEventListener('click', () => {
-        if (wordArea.style.display !== 'none') {
-            hideWord()
-            currentPlayerIndex++
-            if (currentPlayerIndex >= players.length) {
-                message.textContent = `🎤 بحث کنین! دسته: "${pair.category}". اسپای رو پیدا کنین!`
-                nextBtn.textContent = '🔄 بازی جدید'
-                nextBtn.className = 'modal-btn primary'
-                nextBtn.onclick = () => {
-                    overlay.remove()
-                    showPlayerSelector('🕵️ اسپای', openSpyGame, 3)
-                }
-            }
-        } else {
-            showForPlayer(currentPlayerIndex)
-        }
+        if (finished) {
+            overlay.remove()
+            showPlayerSelector('🕵️ اسپای', openSpyGame, 3)
+        } else if (seeing) hideWord()
+        else showForPlayer()
     })
 
     revealBtn.addEventListener('click', () => {
-        window.showToast?.(`🕵️ اسپای ${players[spyIndex].name} بود!`, 'info')
-        message.textContent = `🕵️ اسپای ${players[spyIndex].name} بود! کلمه: "${pair.word}"`
-        wordArea.style.display = 'block'
-        word.textContent = pair.word
-        spyWarning.style.display = 'none'
-        currentPlayerDiv.style.display = 'none'
+        message.textContent = `🕵️ اسپای ${players[spyIndex].name} بود! کلمه: «${pair.word}»`
         revealBtn.style.display = 'none'
-        nextBtn.textContent = '🔄 بازی جدید'
-        nextBtn.className = 'modal-btn primary'
-        nextBtn.onclick = () => {
-            overlay.remove()
-            showPlayerSelector('🕵️ اسپای', openSpyGame, 3)
-        }
     })
 
     overlay.querySelector('#spy-close').addEventListener('click', () => overlay.remove())

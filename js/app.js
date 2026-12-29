@@ -67,7 +67,7 @@ function setupThemePicker() {
         overlay.className = 'modal-overlay'
         overlay.innerHTML = `
             <div class="custom-modal" style="max-width:420px;">
-<span class="modal-icon"><img src="assets/icons/theme.png" style="width:40px;height:40px;object-fit:contain;"></span>
+<span class="modal-icon"><img src="assets/icons3d/theme.svg" style="width:40px;height:40px;object-fit:contain;"></span>
                 <div class="modal-message">یه تم انتخاب کن:</div>
                 <div class="theme-grid">
                     ${THEMES.map(t => `<button class="theme-swatch ${t === current ? 'active' : ''}" data-theme="${t}"></button>`).join('')}
@@ -197,6 +197,7 @@ window.showConfirm = function (message, title = 'مطمئنی؟') {
         const yesBtn = overlay.querySelector('#confirm-yes')
         const noBtn = overlay.querySelector('#confirm-no')
         noBtn.focus()
+        ;(document.querySelector('dialog[open]') || document.body).appendChild(overlay)
 
         const close = (result) => {
             overlay.style.animation = 'overlayOut 0.2s ease forwards'

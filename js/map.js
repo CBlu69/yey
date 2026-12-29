@@ -1,3 +1,4 @@
+import { personIcon, pinIcon } from './lobby.js'
 import { supabase } from './supabase.js'
 import { getCurrentUser } from './auth.js'
 import { USERS_DATABASE } from './config.js'
@@ -26,7 +27,7 @@ export function initMap() {
         if (!map) return
         const point=[coords.latitude,coords.longitude]
         if (ownMarker) ownMarker.setLatLng(point)
-        else ownMarker=L.circleMarker(point,{radius:8,color:'#a78bfa'}).bindTooltip('موقعیت من').addTo(map)
+        else ownMarker=L.marker(point,{icon:personIcon(user.id,user.name,true),zIndexOffset:1000}).addTo(map)
         if (move) map.setView(point,16)
     }
     function popup(title, point, deletePin) {
@@ -65,8 +66,8 @@ export function initMap() {
             const name=profiles.find(p=>p.id===row.user_id)?.name || 'عضو Yey';visible.add(row.user_id)
             const point=markerPosition(row)
             const existing=markers.get(row.user_id)
-            if (existing) {existing.setLatLng(point);existing.setPopupContent(popup(name,point))}
-            else markers.set(row.user_id,L.marker(point).bindPopup(popup(name,point)).addTo(map))
+            if (existing) {existing.setIcon(personIcon(row.user_id,name));existing.setLatLng(point);existing.setPopupContent(popup(name,point))}
+            else markers.set(row.user_id,L.marker(point,{icon:personIcon(row.user_id,name)}).bindPopup(popup(name,point)).addTo(map))
             markers.get(row.user_id).shareExpires=row.expires_at
         }
         if(!sharingPending && until && !(data || []).some(row=>row.user_id===user.id && Date.parse(row.expires_at)>Date.now())){until=null;stopWatch()}
@@ -107,7 +108,7 @@ export function initMap() {
             if(error){toast('حذف پین انجام نشد.','error');return}
             pins.get(pin.id)?.remove();pins.delete(pin.id)
         }:null
-        pins.set(pin.id,L.marker(point).bindPopup(popup(pin.name,point,remove)).addTo(map))
+        pins.set(pin.id,L.marker(point,{icon:pinIcon()}).bindPopup(popup(pin.name,point,remove)).addTo(map))
     }
     pinBtn.onclick=async()=>{
         if(!map)return

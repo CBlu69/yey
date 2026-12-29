@@ -223,6 +223,7 @@ window.initExpensesTab = function (user) {
                 const payer = currentUserName(exp.paid_by)
                 parts.forEach(name => { bal[name] = (bal[name] || 0) + (name === payer ? exp.amount - pp : -pp) })
             })
+            dispatchEvent(new CustomEvent('yey-balance', { detail: bal }))
             const cr = [], db = [], st = []
             ALLOWED_USERS.forEach(name => {
                 const u = USERS_DATABASE[name] || { avatar: '👤', color: '#6c5ce7' }

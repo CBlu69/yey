@@ -1,12 +1,24 @@
 // sw.js — کش هوشمند: هر تغییر در فایل‌ها → نسخه جدید
 // ⚠️ بعد از هر تغییر، CACHE_NAME را عوض کن تا همه نسخه جدید بگیرند
-const CACHE_NAME = 'yey-v14'
+const CACHE_NAME = 'yey-v24'
 
 const coreFiles = [
     './',
     './index.html',
     './css/style.css',
+    './css/vision.css',
     './js/app.js',
+    './js/fx.js',
+    './js/ui.js',
+    './js/looks.js',
+    './js/emoji-list.js',
+    './js/wow.js',
+    './js/lobby.js',
+    './js/lobby3d.js',
+    './js/room.js',
+    './js/vendor/RoundedBoxGeometry.js',
+    './js/vendor/three.module.min.js',
+    './js/party.js',
     './js/auth.js',
     './js/settings.js',
     './js/chat.js',
@@ -20,6 +32,31 @@ const coreFiles = [
     './js/presence.js',
     './js/calendar.js',
     './manifest.json',
+    './assets/icons3d/add.svg',
+    './assets/icons3d/attach.svg',
+    './assets/icons3d/calendar-nav.svg',
+    './assets/icons3d/chat.svg',
+    './assets/icons3d/copy.svg',
+    './assets/icons3d/edit.svg',
+    './assets/icons3d/events-list.svg',
+    './assets/icons3d/gallery.svg',
+    './assets/icons3d/game.svg',
+    './assets/icons3d/group.svg',
+    './assets/icons3d/install.svg',
+    './assets/icons3d/lobby.svg',
+    './assets/icons3d/location.svg',
+    './assets/icons3d/logout.svg',
+    './assets/icons3d/map.svg',
+    './assets/icons3d/memory.svg',
+    './assets/icons3d/money.svg',
+    './assets/icons3d/poll.svg',
+    './assets/icons3d/reaction.svg',
+    './assets/icons3d/reply.svg',
+    './assets/icons3d/search.svg',
+    './assets/icons3d/send.svg',
+    './assets/icons3d/settings.svg',
+    './assets/icons3d/theme.svg',
+
     './assets/avatars/helia.png',
     './assets/avatars/arad.png'
 ]
