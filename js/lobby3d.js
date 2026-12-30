@@ -291,9 +291,6 @@ async function start() {
     const tools = document.createElement('div')
     tools.className = 'lobby-tools'
     tools.dataset.credit = '1'
-    for (const [textContent, href] of [['Artorias & Sif: 9S، CC BY 4.0', 'https://sketchfab.com/3d-models/knight-artorias-and-great-grey-wolf-sif-bdf57355f95a420fa0c5b3e924bea16d'], ['The Forgotten Knight: dark_igorek، CC BY 4.0', 'https://sketchfab.com/3d-models/the-forgotten-knight-d14eb14d83bd4e7ba7cbe443d76a10fd']])
-        tools.append(Object.assign(document.createElement('a'), { href, textContent, target: '_blank', rel: 'noopener' }))
-    tools.append(Object.assign(document.createElement('a'), { href: 'https://sketchfab.com/3d-models/ironvex-the-bronze-colossus-b9624e5b205f4da8b732ac7b76f06179', target: '_blank', rel: 'noopener', textContent: 'IRONVEX: Atahan3D، CC BY 4.0 (سبک‌شده)' }))
     tools.append(...['#lobby-count', '.lobby-bar', '#lobby-group'].map(q => pane.querySelector(q)).filter(Boolean))
     document.querySelector('nav.bottom-nav .drawer-tools')?.before(tools)
 
