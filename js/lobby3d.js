@@ -6,15 +6,17 @@ import { OPTIONS, KNIGHTS, clean, looks, loadLooks, saveLook } from './looks.js'
 const pane = document.getElementById('tab-lobby'), flat = document.getElementById('lobby-room')
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
+const phone = matchMedia('(pointer: coarse)').matches
+
 async function start() {
     const T = await import('./vendor/three.module.min.js')
     const { GLTFLoader } = await import('./vendor/GLTFLoader.js')
     const { mergeGeometries } = await import('./vendor/BufferGeometryUtils.js')
     const { RoundedBoxGeometry } = await import('./vendor/RoundedBoxGeometry.js')
     const { buildHall } = await import('./hall.js')
-    const renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
-    renderer.shadowMap.enabled = true
+    const renderer = new T.WebGLRenderer({ antialias: !phone, alpha: true, powerPreference: 'high-performance' })
+    renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.25 : 2))
+    renderer.shadowMap.enabled = !phone
     renderer.shadowMap.type = T.PCFSoftShadowMap
     renderer.outputColorSpace = T.SRGBColorSpace
     renderer.toneMapping = T.ACESFilmicToneMapping
@@ -206,6 +208,8 @@ async function start() {
         const ring = new T.Mesh(new T.TorusGeometry(.38, .012, 6, 64), new T.MeshBasicMaterial({ color: 0x39d5ff, transparent: true, opacity: .25 }))
         ring.rotation.x = Math.PI / 2; ring.position.y = .04
         root.add(body, hit, ring); scene.add(root)
+        // گوشی سایهٔ زنده ندارد؛ یک لکهٔ تیره زیر پا
+        if (phone) { const shade = new T.Mesh(new T.CircleGeometry(.45, 24), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: .4, depthWrite: false })); shade.rotation.x = -Math.PI / 2; shade.position.y = .025; root.add(shade) }
         return { u, root, body, ring, look: null, i, mixer: null, next: 5 + i * 4, tag: null, online: null }
     })
     function place(p) {
@@ -287,7 +291,12 @@ async function start() {
     const tools = document.createElement('div')
     tools.className = 'lobby-tools'
     tools.dataset.credit = '1'
-  
+    for (const [textContent, href] of [['Artorias & Sif: 9S، CC BY 4.0', 'https://sketchfab.com/3d-models/knight-artorias-and-great-grey-wolf-sif-bdf57355f95a420fa0c5b3e924bea16d'], ['The Forgotten Knight: dark_igorek، CC BY 4.0', 'https://sketchfab.com/3d-models/the-forgotten-knight-d14eb14d83bd4e7ba7cbe443d76a10fd']])
+        tools.append(Object.assign(document.createElement('a'), { href, textContent, target: '_blank', rel: 'noopener' }))
+    tools.append(Object.assign(document.createElement('a'), { href: 'https://sketchfab.com/3d-models/ironvex-the-bronze-colossus-b9624e5b205f4da8b732ac7b76f06179', target: '_blank', rel: 'noopener', textContent: 'IRONVEX: Atahan3D، CC BY 4.0 (سبک‌شده)' }))
+    tools.append(...['#lobby-count', '.lobby-bar', '#lobby-group'].map(q => pane.querySelector(q)).filter(Boolean))
+    document.querySelector('nav.bottom-nav .drawer-tools')?.before(tools)
+
     function status(p) {
         const me = p.u.id === getCurrentUser().id, online = me || isOnline(p.u.id)
         if (online === p.online) return
@@ -344,7 +353,7 @@ async function start() {
     let last = 0
     const want = new T.Vector3()
     renderer.setAnimationLoop(now => {
-        if (!pane.classList.contains('active') || document.hidden || !getCurrentUser()) return
+        if (!pane.classList.contains('active') || document.hidden || !getCurrentUser() || (phone && now - last < 32)) return
         const dt = Math.min((now - last) / 1000, .05); last = now
         const w = canvas.clientWidth, h = canvas.clientHeight
         if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {

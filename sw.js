@@ -1,6 +1,6 @@
 // sw.js — کش هوشمند: هر تغییر در فایل‌ها → نسخه جدید
 // ⚠️ بعد از هر تغییر، CACHE_NAME را عوض کن تا همه نسخه جدید بگیرند
-const CACHE_NAME = 'yey-v30'
+const CACHE_NAME = 'yey-v31'
 
 const coreFiles = [
     './',

@@ -1,5 +1,6 @@
 // تالار قلعه: دیوار سنگی، شومینه، پنجرهٔ قوسی، مشعل، پرچم و فرش
 export function buildHall(T, scene, renderer) {
+    const phone = matchMedia('(pointer: coarse)').matches
     const rand = (a, b) => a + Math.random() * (b - a)
     const std = (o) => new T.MeshStandardMaterial({ roughness: .9, ...o })
     const add = (geo, m, x = 0, y = 0, z = 0, parent = scene) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; parent.add(o); return o }
@@ -16,7 +17,7 @@ export function buildHall(T, scene, renderer) {
         g.strokeStyle = '#0006'
         for (let i = 0; i < 40; i++) { let x = rand(0, 1024), y = rand(0, 1024); g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 5; k++) g.lineTo(x += rand(-18, 18), y += rand(2, 20)); g.stroke() }
     })
-    const stone = (map, rx, ry, rough = .92) => { const t = map.clone(); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); return std({ map: t, bumpMap: t, bumpScale: 4, roughness: rough }) }
+    const stone = (map, rx, ry, rough = .92) => { const t = map.clone(); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); return std({ map: t, bumpMap: phone ? null : t, bumpScale: 4, roughness: rough }) }
     const bricks = masonry(5, 9, 34), flags = masonry(4, 4, 27)
 
     const env = new T.Scene()
@@ -76,11 +77,12 @@ export function buildHall(T, scene, renderer) {
     const glow = canvas(128, 128, g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, '#fff0bf'); r.addColorStop(.3, '#ff8a20bb'); r.addColorStop(1, '#a0200000'); g.fillStyle = r; g.fillRect(0, 0, 128, 128) })
     const flames = [], lights = []
     const fire = (x, y, z, size, n, power) => {
-        for (let i = 0; i < n; i++) {
+        const count = phone ? Math.ceil(n / 2) : n
+        for (let i = 0; i < count; i++) {
             const s = new T.Sprite(new T.SpriteMaterial({ map: glow, blending: T.AdditiveBlending, depthWrite: false })); scene.add(s)
-            flames.push({ s, x, y, z, size, o: i / n, dx: rand(-1, 1) })
+            flames.push({ s, x, y, z, size, o: i / count, dx: rand(-1, 1) })
         }
-        if (power) { const l = new T.PointLight(0xff8a30, power, 10, 1.6); l.position.set(x, y + .2, z + .5); scene.add(l); lights.push({ l, power }) }
+        if (power && (!phone || size > 1)) { const l = new T.PointLight(0xff8a30, power, 10, 1.6); l.position.set(x, y + .2, z + .5); scene.add(l); lights.push({ l, power }) }
     }
     fire(0, .3, -5.1, 1.1, 18, 22)
     for (const x of [-6, -3.15, 3.15, 6]) {
