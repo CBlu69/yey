@@ -1,0 +1,2 @@
+arad_custom.glb: "IRONVEX // The Bronze Colossus" by Atahan3D (https://sketchfab.com/Atahan3D), CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). Modified: simplified and textures resized.
+Source: https://sketchfab.com/3d-models/ironvex-the-bronze-colossus-b9624e5b205f4da8b732ac7b76f06179

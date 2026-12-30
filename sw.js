@@ -1,12 +1,13 @@
 // sw.js — کش هوشمند: هر تغییر در فایل‌ها → نسخه جدید
 // ⚠️ بعد از هر تغییر، CACHE_NAME را عوض کن تا همه نسخه جدید بگیرند
-const CACHE_NAME = 'yey-v24'
+const CACHE_NAME = 'yey-v30'
 
 const coreFiles = [
     './',
     './index.html',
     './css/style.css',
     './css/vision.css',
+    './css/station.css',
     './js/app.js',
     './js/fx.js',
     './js/ui.js',
@@ -15,7 +16,11 @@ const coreFiles = [
     './js/wow.js',
     './js/lobby.js',
     './js/lobby3d.js',
-    './js/room.js',
+    './js/hall.js',
+    './assets/icons3d/menu.svg',
+    './assets/icons3d/character.svg',
+    './js/vendor/GLTFLoader.js',
+    './js/vendor/BufferGeometryUtils.js',
     './js/vendor/RoundedBoxGeometry.js',
     './js/vendor/three.module.min.js',
     './js/party.js',
